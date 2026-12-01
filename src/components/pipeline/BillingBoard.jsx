@@ -12,8 +12,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Link, useNavigate } from "react-router-dom";
 import { differenceInDays, parseISO, isValid } from "date-fns";
-import { DollarSign, Send, CheckCircle2, AlertCircle, MoreHorizontal } from "lucide-react";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DollarSign, Send, CheckCircle2, AlertCircle, MoreHorizontal, ArrowRightLeft } from "lucide-react";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+  DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuPortal, DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+import { toast } from "sonner";
 import DeleteJobModal from "@/components/jobs/DeleteJobModal";
 import { useAuth } from "@/lib/AuthContext";
 import { useEffectiveRole } from "@/lib/PreviewRoleContext";
@@ -79,7 +83,7 @@ function BillingSummary({ jobs, invoiceMap, invoicesByJob }) {
 }
 
 // ── Billing Card ───────────────────────────────────────────────────────────────
-function BillingCard({ job, isDragging, invoice, jobInvoices = [], customer, onMarkPaid, onSendReminder, onDeleteJob, canDelete, stage, columnJobs, onPriorityChange }) {
+function BillingCard({ job, isDragging, invoice, jobInvoices = [], customer, onMarkPaid, onSendReminder, onDeleteJob, canDelete, canMove, onMoveJob, flows = {}, stage, columnJobs, onPriorityChange }) {
   const navigate = useNavigate();
   const paymentStatus = job.manual_payment_status || "not_invoiced";
   const days = job.invoice_sent_date && isValid(parseISO(job.invoice_sent_date))
@@ -116,6 +120,38 @@ function BillingCard({ job, isDragging, invoice, jobInvoices = [], customer, onM
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="text-sm">
+              {canMove && (
+                <>
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger className="gap-2">
+                      <ArrowRightLeft className="w-3.5 h-3.5" /> Move to...
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuPortal>
+                      <DropdownMenuSubContent className="w-48">
+                        {Object.entries(flows).map(([board, stages]) => (
+                          <DropdownMenuSub key={board}>
+                            <DropdownMenuSubTrigger className="text-sm">{board} Flow</DropdownMenuSubTrigger>
+                            <DropdownMenuPortal>
+                              <DropdownMenuSubContent className="w-56 max-h-64 overflow-y-auto">
+                                {(stages || []).map(s => (
+                                  <DropdownMenuItem
+                                    key={s}
+                                    className="text-sm"
+                                    onClick={e => { e.preventDefault(); e.stopPropagation(); setMenuOpen(false); onMoveJob(job, board, s); }}
+                                  >
+                                    {s}
+                                  </DropdownMenuItem>
+                                ))}
+                              </DropdownMenuSubContent>
+                            </DropdownMenuPortal>
+                          </DropdownMenuSub>
+                        ))}
+                      </DropdownMenuSubContent>
+                    </DropdownMenuPortal>
+                  </DropdownMenuSub>
+                  <DropdownMenuSeparator />
+                </>
+              )}
               {canDelete && (
                 <DropdownMenuItem
                   className="text-destructive focus:text-destructive"
@@ -188,7 +224,11 @@ export default function BillingBoard({ jobs = [], readOnly = false, sortOrder = 
   const { user } = useAuth();
   const effectiveRole = useEffectiveRole(user?.role || "admin");
   const canDelete = ["owner", "admin", "estimator"].includes(effectiveRole.toLowerCase());
-  const { billing: { stages: BILLING_STAGES, colors: BILLING_COLORS_HEX } = {} } = usePipelineStages();
+  const { sales, shop, billing } = usePipelineStages();
+  const BILLING_STAGES = billing?.stages;
+  const BILLING_COLORS_HEX = billing?.colors;
+  // Board → stages map for the card's "Move to..." menu
+  const FLOWS = { Sales: sales?.stages || [], Shop: shop?.stages || [], Billing: BILLING_STAGES || [] };
 
   const { data: invoices = [] } = useQuery({
     queryKey: ["invoices-global"],
@@ -238,6 +278,24 @@ export default function BillingBoard({ jobs = [], readOnly = false, sortOrder = 
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
   });
+
+  // Cross-board move from a card's "Move to..." menu (e.g. Billing back to Shop)
+  const moveToBoardMutation = useMutation({
+    mutationFn: async ({ job, toBoard, toStage }) => {
+      await base44.entities.Job.update(job.id, buildStageTransition(job, toBoard, toStage));
+      const gapUpdates = closePriorityGap(columns[job.stage] || [], job.stage, job.id);
+      if (gapUpdates.length) {
+        await base44.entities.Job.bulkUpdate(gapUpdates.map(u => ({ id: u.jobId, stage_priority: u.stage_priority })));
+      }
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["jobs"] }); toast.success("Job moved"); },
+    onError: (err) => toast.error(err?.message || "Failed to move job"),
+  });
+
+  function handleMoveJob(job, toBoard, toStage) {
+    if (job.pipeline_board === toBoard && job.stage === toStage) return;
+    moveToBoardMutation.mutate({ job, toBoard, toStage });
+  }
 
   const priorityMutation = useMutation({
     mutationFn: (updates) => base44.entities.Job.bulkUpdate(updates.map(u => ({ id: u.jobId, stage_priority: u.stage_priority }))),
@@ -316,6 +374,9 @@ export default function BillingBoard({ jobs = [], readOnly = false, sortOrder = 
                           onSendReminder={handleSendReminder}
                           onDeleteJob={setDeletingJob}
                           canDelete={canDelete}
+                          canMove={canDelete}
+                          onMoveJob={handleMoveJob}
+                          flows={FLOWS}
                           stage={stage}
                           columnJobs={columns[stage]}
                           onPriorityChange={(updates) => priorityMutation.mutate(updates)}
