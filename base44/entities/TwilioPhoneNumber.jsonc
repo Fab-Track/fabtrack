@@ -30,6 +30,61 @@
     "is_active": {
       "type": "boolean",
       "default": true
+    },
+    "provider": {
+      "type": "string",
+      "default": "telnyx",
+      "description": "Telephony provider that owns this number"
+    },
+    "provider_number_id": {
+      "type": "string",
+      "description": "Provider-side number identifier (nullable)"
+    },
+    "number_type": {
+      "type": "string",
+      "enum": [
+        "local",
+        "toll_free"
+      ],
+      "enumColors": [
+        "blue",
+        "purple"
+      ],
+      "description": "Whether this is a local or toll-free number (nullable)"
+    },
+    "messaging_status": {
+      "type": "string",
+      "description": "Provider messaging enablement status (nullable)"
+    },
+    "port_status": {
+      "type": "string",
+      "description": "Number porting status (nullable)"
+    },
+    "port_order_id": {
+      "type": "string",
+      "description": "Provider port order identifier (nullable)"
+    },
+    "ring_strategy": {
+      "type": "string",
+      "enum": [
+        "single",
+        "sequential",
+        "simultaneous"
+      ],
+      "enumColors": [
+        "blue",
+        "purple",
+        "green"
+      ],
+      "default": "single",
+      "description": "How inbound calls are routed to assigned employees"
+    },
+    "forward_to_numbers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "External forwarding destinations in E.164 (nullable)"
     }
   },
   "required": [
