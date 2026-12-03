@@ -1,0 +1,121 @@
+{
+  "name": "CallLog",
+  "type": "object",
+  "properties": {
+    "organization_id": {
+      "type": "string",
+      "description": "Organization ID for multi-tenant isolation"
+    },
+    "conversation_id": {
+      "type": "string",
+      "description": "Linked Conversation id (nullable)"
+    },
+    "customer_id": {
+      "type": "string",
+      "description": "Linked Customer id (nullable)"
+    },
+    "job_id": {
+      "type": "string",
+      "description": "Linked Job id (nullable)"
+    },
+    "phone_number_id": {
+      "type": "string",
+      "description": "FK -> TwilioPhoneNumber record id"
+    },
+    "direction": {
+      "type": "string",
+      "enum": [
+        "inbound",
+        "outbound"
+      ],
+      "enumColors": [
+        "blue",
+        "purple"
+      ]
+    },
+    "from_e164": {
+      "type": "string"
+    },
+    "to_e164": {
+      "type": "string"
+    },
+    "call_control_id": {
+      "type": "string",
+      "description": "Telnyx call_control_id"
+    },
+    "call_session_id": {
+      "type": "string",
+      "description": "Telnyx call_session_id"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ringing",
+        "answered",
+        "missed",
+        "voicemail",
+        "failed"
+      ],
+      "enumColors": [
+        "blue",
+        "green",
+        "yellow",
+        "purple",
+        "red"
+      ]
+    },
+    "answered_by_employee_id": {
+      "type": "string",
+      "description": "Employee who answered (nullable)"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "answered_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ended_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "duration_seconds": {
+      "type": "number"
+    },
+    "recording_url": {
+      "type": "string"
+    },
+    "voicemail_url": {
+      "type": "string"
+    },
+    "transcription": {
+      "type": "string"
+    },
+    "ai_summary": {
+      "type": "string"
+    },
+    "cost": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "organization_id"
+  ],
+  "rls": {
+    "read": {
+      "data.organization_id": "{{user.data.organization_id}}"
+    },
+    "create": {
+      "data.organization_id": "{{user.data.organization_id}}"
+    },
+    "update": {
+      "data.organization_id": "{{user.data.organization_id}}"
+    },
+    "delete": {
+      "user_condition": {
+        "role": "__deny__"
+      }
+    }
+  }
+}

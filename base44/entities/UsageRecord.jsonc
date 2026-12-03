@@ -1,0 +1,73 @@
+{
+  "name": "UsageRecord",
+  "type": "object",
+  "properties": {
+    "organization_id": {
+      "type": "string",
+      "description": "Organization ID for multi-tenant isolation"
+    },
+    "period": {
+      "type": "string",
+      "description": "Billing period, e.g. 2026-12"
+    },
+    "sms_out": {
+      "type": "number",
+      "default": 0
+    },
+    "sms_in": {
+      "type": "number",
+      "default": 0
+    },
+    "mms_out": {
+      "type": "number",
+      "default": 0
+    },
+    "voice_min_in": {
+      "type": "number",
+      "default": 0
+    },
+    "voice_min_out": {
+      "type": "number",
+      "default": 0
+    },
+    "numbers_count": {
+      "type": "number",
+      "default": 0
+    },
+    "provider_cost": {
+      "type": "number",
+      "default": 0
+    },
+    "billed_amount": {
+      "type": "number",
+      "default": 0
+    },
+    "billed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "organization_id"
+  ],
+  "rls": {
+    "read": {
+      "data.organization_id": "{{user.data.organization_id}}"
+    },
+    "create": {
+      "user_condition": {
+        "role": "__deny__"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "__deny__"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "__deny__"
+      }
+    }
+  }
+}

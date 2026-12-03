@@ -1,0 +1,62 @@
+{
+  "name": "ContactPhoneIndex",
+  "type": "object",
+  "properties": {
+    "organization_id": {
+      "type": "string",
+      "description": "Organization ID for multi-tenant isolation"
+    },
+    "phone_e164": {
+      "type": "string",
+      "description": "Normalized phone number, E.164"
+    },
+    "customer_id": {
+      "type": "string",
+      "description": "Customer this phone belongs to"
+    },
+    "customer_name": {
+      "type": "string"
+    },
+    "contact_id": {
+      "type": "string",
+      "description": "Customer.contacts[] entry id; null means the customer's primary phone"
+    },
+    "contact_name": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "primary",
+        "contact"
+      ],
+      "enumColors": [
+        "blue",
+        "purple"
+      ]
+    }
+  },
+  "required": [
+    "organization_id"
+  ],
+  "rls": {
+    "read": {
+      "data.organization_id": "{{user.data.organization_id}}"
+    },
+    "create": {
+      "user_condition": {
+        "role": "__deny__"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "__deny__"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "__deny__"
+      }
+    }
+  }
+}

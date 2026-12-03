@@ -1,0 +1,111 @@
+{
+  "name": "ContactConsent",
+  "type": "object",
+  "properties": {
+    "organization_id": {
+      "type": "string",
+      "description": "Organization ID for multi-tenant isolation"
+    },
+    "phone_e164": {
+      "type": "string",
+      "description": "Phone number this consent record covers, E.164"
+    },
+    "customer_id": {
+      "type": "string",
+      "description": "Linked Customer id (nullable)"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "opted_in",
+        "opted_out"
+      ],
+      "enumColors": [
+        "green",
+        "red"
+      ]
+    },
+    "source": {
+      "type": "string",
+      "description": "How consent was captured, e.g. web form, verbal, inbound STOP"
+    },
+    "consent_text": {
+      "type": "string",
+      "description": "Exact disclosure language shown when consent was captured"
+    },
+    "captured_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "captured_by": {
+      "type": "string",
+      "description": "User or process that captured consent (nullable)"
+    },
+    "ip_address": {
+      "type": "string"
+    },
+    "opted_out_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "opt_out_keyword": {
+      "type": "string",
+      "description": "Keyword that triggered the opt-out, e.g. STOP"
+    }
+  },
+  "required": [
+    "organization_id"
+  ],
+  "rls": {
+    "read": {
+      "data.organization_id": "{{user.data.organization_id}}"
+    },
+    "create": {
+      "$and": [
+        {
+          "data.organization_id": "{{user.data.organization_id}}"
+        },
+        {
+          "$or": [
+            {
+              "user_condition": {
+                "role": "owner"
+              }
+            },
+            {
+              "user_condition": {
+                "role": "admin"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "update": {
+      "$and": [
+        {
+          "data.organization_id": "{{user.data.organization_id}}"
+        },
+        {
+          "$or": [
+            {
+              "user_condition": {
+                "role": "owner"
+              }
+            },
+            {
+              "user_condition": {
+                "role": "admin"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "__deny__"
+      }
+    }
+  }
+}
