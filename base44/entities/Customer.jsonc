@@ -54,6 +54,10 @@
       "type": "string",
       "description": "Phone number"
     },
+    "phone_e164": {
+      "type": "string",
+      "description": "Normalized primary phone in E.164 format; mirrors the phone field (nullable)"
+    },
     "email": {
       "type": "string",
       "description": "Email address"
@@ -116,6 +120,10 @@
           },
           "phone": {
             "type": "string"
+          },
+          "phone_e164": {
+            "type": "string",
+            "description": "Normalized contact phone in E.164 format; mirrors this contact's phone field (nullable)"
           },
           "role": {
             "type": "string",

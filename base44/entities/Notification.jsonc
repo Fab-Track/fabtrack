@@ -20,7 +20,15 @@
         "new_lead",
         "overdue_invoice",
         "info",
-        "todo_reminder"
+        "todo_reminder",
+        "sms_inbound"
+      ],
+      "enumColors": [
+        "blue",
+        "red",
+        "gray",
+        "yellow",
+        "green"
       ],
       "default": "info"
     },

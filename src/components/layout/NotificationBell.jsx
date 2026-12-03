@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
-import { Bell } from "lucide-react";
+import { Bell, MessageSquare } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { useAuth } from "@/lib/AuthContext";
@@ -9,12 +9,24 @@ import { formatDistanceToNow, parseISO } from "date-fns";
 const TYPE_COLORS = {
   new_lead: "bg-blue-100 text-blue-700",
   overdue_invoice: "bg-red-100 text-red-700",
+  sms_inbound: "bg-violet-100 text-violet-700",
   info: "bg-gray-100 text-gray-600",
 };
+
+function TypeIcon({ type }) {
+  if (type !== "sms_inbound") return null;
+  return <MessageSquare className="w-3 h-3 text-muted-foreground shrink-0" />;
+}
+
+const FILTERS = [
+  { key: "all", label: "All" },
+  { key: "texts", label: "Texts" },
+];
 
 export default function NotificationBell({ collapsed }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState("all");
   const ref = useRef(null);
   const queryClient = useQueryClient();
 
@@ -29,6 +41,9 @@ export default function NotificationBell({ collapsed }) {
     !n.target_roles || n.target_roles.length === 0 || n.target_roles.includes(user?.role)
   );
   const unread = myNotifications.filter(n => !n.is_read);
+  const visibleNotifications = filter === "texts"
+    ? myNotifications.filter(n => n.type === "sms_inbound")
+    : myNotifications;
 
   const markReadMutation = useMutation({
     mutationFn: (id) => base44.entities.Notification.update(id, { is_read: true }),
@@ -80,11 +95,22 @@ export default function NotificationBell({ collapsed }) {
               </button>
             )}
           </div>
+          <div className="flex items-center gap-3 px-4 py-2 border-b">
+            {FILTERS.map(f => (
+              <button
+                key={f.key}
+                onClick={() => setFilter(f.key)}
+                className={`text-xs ${filter === f.key ? "font-semibold text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
           <div className="max-h-96 overflow-y-auto divide-y">
-            {myNotifications.length === 0 ? (
+            {visibleNotifications.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-8">No notifications</p>
             ) : (
-              myNotifications.map(n => (
+              visibleNotifications.map(n => (
                 <div
                   key={n.id}
                   className={`px-4 py-3 hover:bg-muted/40 cursor-pointer ${!n.is_read ? "bg-blue-50/60" : ""}`}
@@ -96,8 +122,9 @@ export default function NotificationBell({ collapsed }) {
                       <p className="text-sm font-medium leading-tight">{n.title}</p>
                       <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{n.body}</p>
                       <div className="flex items-center gap-2 mt-1">
+                        <TypeIcon type={n.type} />
                         <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${TYPE_COLORS[n.type] || TYPE_COLORS.info}`}>
-                          {n.type === "new_lead" ? "New Lead" : n.type === "overdue_invoice" ? "Overdue" : "Info"}
+                          {n.type === "new_lead" ? "New Lead" : n.type === "overdue_invoice" ? "Overdue" : n.type === "sms_inbound" ? "Text" : "Info"}
                         </span>
                         <span className="text-[10px] text-muted-foreground">
                           {n.created_date ? formatDistanceToNow(parseISO(n.created_date), { addSuffix: true }) : ""}
