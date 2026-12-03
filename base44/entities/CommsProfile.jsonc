@@ -1,0 +1,200 @@
+{
+  "name": "CommsProfile",
+  "type": "object",
+  "properties": {
+    "organization_id": {
+      "type": "string",
+      "description": "Organization ID for multi-tenant isolation; one CommsProfile per organization"
+    },
+    "provider": {
+      "type": "string",
+      "default": "telnyx",
+      "description": "Telephony provider for this organization"
+    },
+    "messaging_profile_id": {
+      "type": "string",
+      "description": "Provider messaging profile id (nullable)"
+    },
+    "voice_connection_id": {
+      "type": "string",
+      "description": "Provider voice connection id (nullable)"
+    },
+    "webrtc_connection_id": {
+      "type": "string",
+      "description": "Provider WebRTC connection id (nullable)"
+    },
+    "brand_id": {
+      "type": "string",
+      "description": "Provider 10DLC brand id (nullable)"
+    },
+    "brand_status": {
+      "type": "string",
+      "description": "Provider 10DLC brand status (nullable)"
+    },
+    "vetting_score": {
+      "type": "number",
+      "description": "Brand vetting score from the provider (nullable)"
+    },
+    "campaign_id": {
+      "type": "string",
+      "description": "Provider 10DLC campaign id (nullable)"
+    },
+    "campaign_status": {
+      "type": "string",
+      "description": "Provider 10DLC campaign status (nullable)"
+    },
+    "rejection_reason": {
+      "type": "string",
+      "description": "Reason a brand or campaign was rejected (nullable)"
+    },
+    "tollfree_verification_id": {
+      "type": "string",
+      "description": "Provider toll-free verification id (nullable)"
+    },
+    "tollfree_status": {
+      "type": "string",
+      "description": "Provider toll-free verification status (nullable)"
+    },
+    "legal_name": {
+      "type": "string",
+      "description": "Legal business name used on registrations (nullable)"
+    },
+    "ein": {
+      "type": "string",
+      "description": "Employer Identification Number used on registrations (nullable)"
+    },
+    "entity_type": {
+      "type": "string",
+      "description": "Business entity type used on registrations (nullable)"
+    },
+    "address": {
+      "type": "string",
+      "description": "Business address used on registrations (nullable)"
+    },
+    "website": {
+      "type": "string",
+      "description": "Business website used on registrations (nullable)"
+    },
+    "contact_name": {
+      "type": "string",
+      "description": "Registration contact name (nullable)"
+    },
+    "contact_email": {
+      "type": "string",
+      "description": "Registration contact email (nullable)"
+    },
+    "use_case_description": {
+      "type": "string",
+      "description": "Messaging use case description submitted to the provider (nullable)"
+    },
+    "sample_messages": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Sample outbound messages submitted with the campaign (nullable)"
+    },
+    "optin_description": {
+      "type": "string",
+      "description": "How contacts opt in to messaging (nullable)"
+    },
+    "missed_call_textback_enabled": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether a missed inbound call triggers an automatic text-back"
+    },
+    "missed_call_message": {
+      "type": "string",
+      "description": "Text sent when a call is missed (nullable)"
+    },
+    "recording_enabled": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether inbound and outbound calls are recorded"
+    },
+    "recording_announcement_text": {
+      "type": "string",
+      "description": "Announcement played before recording starts (nullable)"
+    },
+    "business_hours": {
+      "type": "object",
+      "description": "Business hours configuration for call handling (nullable)"
+    },
+    "after_hours_behavior": {
+      "type": "string",
+      "description": "What happens to calls outside business hours (nullable)"
+    },
+    "comms_status": {
+      "type": "string",
+      "enum": [
+        "not_started",
+        "pending_review",
+        "active",
+        "suspended"
+      ],
+      "enumColors": [
+        "gray",
+        "yellow",
+        "green",
+        "red"
+      ],
+      "default": "not_started",
+      "description": "Overall communications onboarding status for the organization"
+    }
+  },
+  "required": [
+    "organization_id"
+  ],
+  "rls": {
+    "read": {
+      "data.organization_id": "{{user.data.organization_id}}"
+    },
+    "create": {
+      "$and": [
+        {
+          "data.organization_id": "{{user.data.organization_id}}"
+        },
+        {
+          "$or": [
+            {
+              "user_condition": {
+                "role": "owner"
+              }
+            },
+            {
+              "user_condition": {
+                "role": "admin"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "update": {
+      "$and": [
+        {
+          "data.organization_id": "{{user.data.organization_id}}"
+        },
+        {
+          "$or": [
+            {
+              "user_condition": {
+                "role": "owner"
+              }
+            },
+            {
+              "user_condition": {
+                "role": "admin"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "__deny__"
+      }
+    }
+  }
+}
