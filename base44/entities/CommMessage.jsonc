@@ -25,7 +25,13 @@
       "type": "string",
       "enum": [
         "SMS",
+        "MMS",
         "Email"
+      ],
+      "enumColors": [
+        "blue",
+        "green",
+        "purple"
       ],
       "default": "SMS"
     },
@@ -45,8 +51,19 @@
         "scheduled",
         "sent",
         "delivered",
+        "received",
         "failed",
         "dismissed"
+      ],
+      "enumColors": [
+        "gray",
+        "gray",
+        "blue",
+        "blue",
+        "green",
+        "green",
+        "red",
+        "gray"
       ],
       "default": "queued"
     },
@@ -96,7 +113,8 @@
       "type": "string"
     },
     "twilio_sid": {
-      "type": "string"
+      "type": "string",
+      "description": "Legacy Twilio message SID \u2014 retired in favor of provider_message_id"
     },
     "opened_at": {
       "type": "string",
@@ -128,6 +146,7 @@
     },
     "attachments": {
       "type": "array",
+      "description": "Attachments and MMS media for this message",
       "items": {
         "type": "object",
         "properties": {
@@ -142,6 +161,43 @@
           }
         }
       }
+    },
+    "conversation_id": {
+      "type": "string",
+      "description": "Conversation this message belongs to (nullable)"
+    },
+    "provider": {
+      "type": "string",
+      "description": "Telephony/email provider that handled this message, e.g. telnyx (nullable)"
+    },
+    "provider_message_id": {
+      "type": "string",
+      "description": "Provider-side message id; replaces twilio_sid going forward (nullable)"
+    },
+    "segments": {
+      "type": "number",
+      "description": "Number of SMS segments billed for this message (nullable)"
+    },
+    "cost": {
+      "type": "number",
+      "description": "Provider cost for this message (nullable)"
+    },
+    "error_code": {
+      "type": "string",
+      "description": "Provider error code; error_message carries the human-readable text (nullable)"
+    },
+    "read_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the inbound message was read (nullable)"
+    },
+    "read_by_employee_id": {
+      "type": "string",
+      "description": "Employee who read the inbound message (nullable)"
+    },
+    "automation_trigger": {
+      "type": "string",
+      "description": "Automation or rule that generated this message (nullable)"
     }
   },
   "required": [
@@ -160,7 +216,25 @@
       "data.organization_id": "{{user.data.organization_id}}"
     },
     "delete": {
-      "data.organization_id": "{{user.data.organization_id}}"
+      "$and": [
+        {
+          "data.organization_id": "{{user.data.organization_id}}"
+        },
+        {
+          "$or": [
+            {
+              "user_condition": {
+                "role": "owner"
+              }
+            },
+            {
+              "user_condition": {
+                "role": "admin"
+              }
+            }
+          ]
+        }
+      ]
     }
   }
 }
