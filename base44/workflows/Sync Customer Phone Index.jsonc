@@ -1,0 +1,41 @@
+{
+  "description": "Rebuilds a customer's ContactPhoneIndex rows whenever the customer is created or updated.",
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "sync_customer_phone_index",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "sync_index": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "syncCustomerPhoneIndex",
+            "args": {
+              "customer_id": "${ .trigger.entity_id }"
+            }
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Rebuild phone index",
+            "description": "Customer created or updated"
+          }
+        }
+      }
+    ]
+  },
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "entity",
+      "events": [
+        "create",
+        "update"
+      ],
+      "entity_name": "Customer"
+    }
+  },
+  "name": "Sync Customer Phone Index"
+}
