@@ -17,6 +17,7 @@
 // isolation is enforced by resolving organization_id from the number and scoping to it.
 
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+import { normalizeE164, rowsOf, json, findOrCreateConversation } from '../../shared/telnyx.ts';
 
 const TELNYX_API = "https://api.telnyx.com/v2";
 
@@ -188,12 +189,13 @@ async function handleInboundMessage({ organization_id, phoneNumber, payload }) {
 
   // Match the primary customer phone OR a contact's phone (super/PM) via ContactPhoneIndex.
   const match = await matchPhoneOwner(organization_id, fromE164);
-  const conversation = await findOrCreateConversation({
+  const conversation = await findOrCreateConversation(base44, {
     organization_id,
     phone_number_id: phoneNumber.id,
     contact_phone_e164: fromE164,
     customer_id: match?.customer_id || null,
     preview: text,
+    incrementUnread: true,
   });
 
   await base44.asServiceRole.entities.CommMessage.create({
@@ -269,12 +271,13 @@ async function handleMessageStatus({ organization_id, payload }) {
 async function handleInboundCall({ organization_id, phoneNumber, payload }) {
   const fromE164 = normalizeE164(payload.from);
   const match = await matchPhoneOwner(organization_id, fromE164);
-  const conversation = await findOrCreateConversation({
+  const conversation = await findOrCreateConversation(base44, {
     organization_id,
     phone_number_id: phoneNumber.id,
     contact_phone_e164: fromE164,
     customer_id: match?.customer_id || null,
     preview: "Incoming call",
+    incrementUnread: true,
   });
 
   // Write the CallLog in "ringing" so the UI shows a live call. Later call.* events
@@ -418,29 +421,6 @@ async function upsertConsent({ organization_id, phone_e164, status, source, cons
   }
 }
 
-async function findOrCreateConversation({ organization_id, phone_number_id, contact_phone_e164, customer_id, preview }) {
-  const rows = rowsOf(await base44.asServiceRole.entities.Conversation.filter(
-    { organization_id, phone_number_id, contact_phone_e164 }, { limit: 1 },
-  ));
-  const now = new Date().toISOString();
-  if (rows.length) {
-    const conv = rows[0];
-    await base44.asServiceRole.entities.Conversation.update(conv.id, {
-      last_message_at: now,
-      last_message_preview: (preview || "").slice(0, 160),
-      unread_count: (conv.unread_count || 0) + 1,
-      ...(customer_id && !conv.customer_id ? { customer_id } : {}),
-    });
-    return { ...conv, ...(customer_id && !conv.customer_id ? { customer_id } : {}) };
-  }
-  return await base44.asServiceRole.entities.Conversation.create({
-    organization_id, phone_number_id, contact_phone_e164, customer_id,
-    last_message_at: now,
-    last_message_preview: (preview || "").slice(0, 160),
-    unread_count: 1, status: "open",
-  });
-}
-
 // HELP/compliance replies bypass the opt-out gate on purpose -> go direct to provider.
 async function sendComplianceReply({ phoneNumber, toE164, text }) {
   const profiles = rowsOf(await base44.asServiceRole.entities.CommsProfile.filter(
@@ -472,29 +452,9 @@ async function helpText(organization_id) {
   return `${name}: Msg&data rates may apply. Reply STOP to unsubscribe. Contact us for help.`;
 }
 
-function normalizeE164(input) {
-  if (!input) return null;
-  const s = String(input).trim();
-  if (s.startsWith("+")) return s.replace(/[^\d+]/g, "");
-  const digits = s.replace(/\D/g, "");
-  if (digits.length === 10) return `+1${digits}`;
-  if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
-  return digits ? `+${digits}` : null;
-}
-
 function b64ToBytes(b64) {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
-}
-
-// SDK list/filter with options returns a page; helpers below expect a plain array.
-function rowsOf(page) {
-  if (Array.isArray(page)) return page;
-  return page?.items || [];
-}
-
-function json(obj, status) {
-  return new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
 }
