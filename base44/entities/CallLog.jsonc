@@ -39,6 +39,10 @@
     "to_e164": {
       "type": "string"
     },
+    "forwarded_to_e164": {
+      "type": "string",
+      "description": "External number an inbound call was forwarded to (nullable)"
+    },
     "call_control_id": {
       "type": "string",
       "description": "Telnyx call_control_id"
@@ -68,6 +72,10 @@
       "type": "string",
       "description": "Employee who answered (nullable)"
     },
+    "initiated_by_employee_id": {
+      "type": "string",
+      "description": "Employee who placed an outbound call (nullable); answered_by_employee_id only covers who answered inbound"
+    },
     "started_at": {
       "type": "string",
       "format": "date-time"
@@ -78,7 +86,8 @@
     },
     "ended_at": {
       "type": "string",
-      "format": "date-time"
+      "format": "date-time",
+      "description": "When the call ended; a set value indicates the call is complete"
     },
     "duration_seconds": {
       "type": "number"
@@ -107,10 +116,14 @@
       "data.organization_id": "{{user.data.organization_id}}"
     },
     "create": {
-      "data.organization_id": "{{user.data.organization_id}}"
+      "user_condition": {
+        "role": "__deny__"
+      }
     },
     "update": {
-      "data.organization_id": "{{user.data.organization_id}}"
+      "user_condition": {
+        "role": "__deny__"
+      }
     },
     "delete": {
       "user_condition": {
