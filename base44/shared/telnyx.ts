@@ -29,6 +29,13 @@ export function b64Encode(str) {
   return btoa(bin);
 }
 
+// Inverse of b64Encode: base64 -> UTF-8 string (client_state round-trip).
+export function b64Decode(b64) {
+  const bin = atob(b64);
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
 // Single Telnyx API call. Returns { ok, status, body } instead of throwing so callers
 // can report provider errors to the UI. Key defaults to the TELNYX_API_KEY secret.
 export async function telnyx(method, path, body, { apiKey, timeoutMs = 15000 } = {}) {

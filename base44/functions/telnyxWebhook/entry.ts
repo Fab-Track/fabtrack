@@ -17,7 +17,7 @@
 // isolation is enforced by resolving organization_id from the number and scoping to it.
 
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
-import { normalizeE164, rowsOf, json, b64Encode, telnyx, findOrCreateConversation } from '../../shared/telnyx.ts';
+import { normalizeE164, rowsOf, json, b64Encode, b64Decode, telnyx, findOrCreateConversation } from '../../shared/telnyx.ts';
 
 const TELNYX_API = "https://api.telnyx.com/v2";
 
@@ -82,6 +82,14 @@ export default async function (req) {
 
       case eventType === "call.gather.ended":
         await handleGatherEnded({ payload });
+        break;
+
+      case eventType === "call.hangup":
+        await handleCallHangup({ payload });
+        break;
+
+      case eventType === "call.recording.saved":
+        await handleRecordingSaved({ payload });
         break;
 
       case eventType.startsWith("brand."):
@@ -308,10 +316,27 @@ async function handleInboundCall({ organization_id, phoneNumber, payload }) {
     started_at: payload.start_time || new Date().toISOString(),
   });
 
-  // PHASE 2 ring logic via startCall(): transfer to assigned employees per
-  // TwilioPhoneNumber.ring_strategy; on no-answer take voicemail + send the missed-call
-  // text via sendSms() using CommsProfile.missed_call_message; update this CallLog on later
-  // events. Stubbed so routing is correct now.
+  // Ring the shop's forward targets WITHOUT answering the caller first, so they hear
+  // ringback and only connect on a real answer (call.answered -> inbound_forward_legB).
+  const targets = (phoneNumber.forward_to_numbers || []).map(normalizeE164).filter(Boolean);
+  if (targets.length === 0) return;                         // nothing to ring
+
+  const strategy = phoneNumber.ring_strategy || "single";
+  const ringList = strategy === "simultaneous" ? targets : [targets[0]];  // sequential: start with first
+
+  for (const target of ringList) {
+    const fwdState = b64Encode(JSON.stringify({
+      purpose: "inbound_forward_legB", organization_id,
+      inbound_leg: payload.call_control_id, from_e164: normalizeE164(payload.from),
+      assigned_employee_id: phoneNumber.assigned_employee_id || null,
+    }));
+    await telnyx("POST", "/calls", {
+      connection_id: payload.connection_id,
+      to: target, from: phoneNumber.phone_number,          // staff sees the business number
+      client_state: fwdState,
+    });
+    await updateCallLogByControlId(payload.call_control_id, { forwarded_to_e164: target });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -370,6 +395,60 @@ async function handleGatherEnded({ payload }) {
   await telnyx("POST", "/calls", {
     connection_id: payload.connection_id,
     to: state.to_customer_e164, from: state.business_number, client_state: legBState });
+}
+
+// ---------------------------------------------------------------------------
+// Handler: call hangup — close the log, run the missed-call text-back
+// ---------------------------------------------------------------------------
+async function handleCallHangup({ payload }) {
+  const state = decodeClientState(payload.client_state);
+  const ccid = payload.call_control_id;
+
+  // A forward leg dropped before bridging -> end the inbound leg (its hangup does the text-back).
+  if (state?.purpose === "inbound_forward_legB" && state.inbound_leg) {
+    const inLog = await findCallLogByControlId(state.inbound_leg);
+    if (inLog && !inLog.answered_at) {
+      await telnyx("POST", `/calls/${state.inbound_leg}/actions/hangup`, {}).catch(() => {});
+    }
+    return;
+  }
+
+  const log = await findCallLogByControlId(ccid)
+    || (state?.legA_call_control_id ? await findCallLogByControlId(state.legA_call_control_id) : null);
+  if (!log) return;
+
+  const ended = new Date();
+  const wasAnswered = !!log.answered_at;
+  await base44.asServiceRole.entities.CallLog.update(log.id, {
+    status: wasAnswered ? "answered" : (log.status === "voicemail" ? "voicemail" : "missed"),
+    ended_at: ended.toISOString(),
+    duration_seconds: wasAnswered ? Math.max(0, Math.round((ended - new Date(log.answered_at)) / 1000)) : 0,
+  });
+
+  if (log.direction === "inbound" && !wasAnswered) {        // missed inbound -> courtesy text-back
+    const profiles = rowsOf(await base44.asServiceRole.entities.CommsProfile.filter(
+      { organization_id: log.organization_id }, { limit: 1 },
+    ));
+    const profileRow = profiles[0];
+    if (profileRow?.missed_call_textback_enabled && profileRow.missed_call_message) {
+      await base44.asServiceRole.functions.invoke("sendSms", {
+        organization_id: log.organization_id, to: log.from_e164,
+        body: profileRow.missed_call_message, conversation_id: log.conversation_id,
+        customer_id: log.customer_id, automation_trigger: "missed_call",
+      });
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Handler: recording saved — store the recording URL on the call
+// ---------------------------------------------------------------------------
+async function handleRecordingSaved({ payload }) {
+  const log = await findCallLogByControlId(payload.call_control_id);
+  if (!log) return;
+  await base44.asServiceRole.entities.CallLog.update(log.id, {
+    recording_url: payload.recording_urls?.mp3 || payload.public_recording_urls?.mp3 || null,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -522,25 +601,27 @@ async function helpText(organization_id) {
   return `${name}: Msg&data rates may apply. Reply STOP to unsubscribe. Contact us for help.`;
 }
 
-// client_state is base64(JSON) set by startCall / the gather step. Decode UTF-8 safe.
+// client_state is base64(JSON) set by startCall / the forward + gather steps.
 function decodeClientState(clientState) {
   if (!clientState) return null;
   try {
-    const bin = atob(clientState);
-    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-    return JSON.parse(new TextDecoder().decode(bytes));
+    return JSON.parse(b64Decode(clientState));
   } catch {
     return null;
   }
 }
 
-async function updateCallLogByControlId(callControlId, patch) {
-  if (!callControlId) return;
+async function findCallLogByControlId(callControlId) {
+  if (!callControlId) return null;
   const rows = rowsOf(await base44.asServiceRole.entities.CallLog.filter(
     { call_control_id: callControlId }, { limit: 1 },
   ));
-  if (!rows.length) return;
-  await base44.asServiceRole.entities.CallLog.update(rows[0].id, patch);
+  return rows[0] || null;
+}
+
+async function updateCallLogByControlId(callControlId, patch) {
+  const log = await findCallLogByControlId(callControlId);
+  if (log) await base44.asServiceRole.entities.CallLog.update(log.id, patch);
 }
 
 function b64ToBytes(b64) {
