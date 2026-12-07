@@ -21,13 +21,13 @@ export function useUserCapCheck() {
   const orgId = user?.organization_id;
   const userCap = getUserCap(plan);
 
-  // Fetch the latest user count
+  // Live count of the org's active accounts — deactivated accounts don't use a seat
   const { data: userCount } = useQuery({
     queryKey: ['org-user-count', orgId],
     queryFn: async () => {
       if (!orgId) return 0;
-      const org = await base44.entities.Organization.get(orgId);
-      return org?.active_user_count || 0;
+      const users = await base44.entities.User.filter({ organization_id: orgId });
+      return users.filter(u => (u.account_status || 'active') !== 'deactivated').length;
     },
     enabled: !!orgId,
     staleTime: 30000,
