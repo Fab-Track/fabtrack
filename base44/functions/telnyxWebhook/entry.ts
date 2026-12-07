@@ -80,6 +80,10 @@ export default async function (req) {
         await handleCallAnswered({ payload });
         break;
 
+      case eventType === "call.bridged":
+        await handleCallBridged({ payload });
+        break;
+
       case eventType === "call.gather.ended":
         await handleGatherEnded({ payload });
         break;
@@ -316,33 +320,23 @@ async function handleInboundCall({ organization_id, phoneNumber, payload }) {
     started_at: payload.start_time || new Date().toISOString(),
   });
 
-  // Ring the shop's forward targets WITHOUT answering the caller first, so they hear
-  // ringback and only connect on a real answer (call.answered -> inbound_forward_legB).
   const targets = (phoneNumber.forward_to_numbers || []).map(normalizeE164).filter(Boolean);
-  if (targets.length === 0) return;                         // nothing to ring
+  if (targets.length === 0) return;   // nothing to forward to
 
-  const strategy = phoneNumber.ring_strategy || "single";
-  const ringList = strategy === "simultaneous" ? targets : [targets[0]];  // sequential: start with first
-
-  for (const target of ringList) {
-    const fwdState = b64Encode(JSON.stringify({
-      purpose: "inbound_forward_legB", organization_id,
-      inbound_leg: payload.call_control_id, from_e164: normalizeE164(payload.from),
-      assigned_employee_id: phoneNumber.assigned_employee_id || null,
-    }));
-    await telnyx("POST", "/calls", {
-      connection_id: payload.connection_id,
-      to: target, from: phoneNumber.phone_number,          // staff sees the business number
-      client_state: fwdState,
-    });
-    await updateCallLogByControlId(payload.call_control_id, { forwarded_to_e164: target });
-  }
+  // Forward via Telnyx transfer: answers the inbound leg, dials the shop number with the
+  // business number as caller ID, plays ringback, and bridges on answer. One command, no race.
+  // (True simultaneous ring across multiple numbers is a later enhancement — forward to the first.)
+  await telnyx("POST", `/calls/${payload.call_control_id}/actions/transfer`, {
+    to: targets[0],
+    from: phoneNumber.phone_number,
+  });
+  await updateCallLogByControlId(payload.call_control_id, { forwarded_to_e164: targets[0] });
 }
 
 // ---------------------------------------------------------------------------
 // Handler: call answered — outbound click-to-call bridge
 // Leg A rings the employee; they press 1, then Leg B rings the customer; both are
-// bridged together. Inbound forward legs bridge the caller to the staff phone.
+// bridged together. Inbound forwards no longer come through here — they use Telnyx transfer.
 // ---------------------------------------------------------------------------
 async function handleCallAnswered({ payload }) {
   const state = decodeClientState(payload.client_state);
@@ -370,14 +364,15 @@ async function handleCallAnswered({ payload }) {
       { status: "answered", answered_at: new Date().toISOString() });
     return;
   }
-  if (state.purpose === "inbound_forward_legB") {          // staff phone answered -> bridge to caller
-    await telnyx("POST", `/calls/${state.inbound_leg}/actions/bridge`,
-      { call_control_id: payload.call_control_id });
-    await updateCallLogByControlId(state.inbound_leg, {
+}
+
+// A transfer/bridge completed — mark the call answered so it isn't recorded as missed.
+async function handleCallBridged({ payload }) {
+  const log = await findCallLogByControlId(payload.call_control_id);
+  if (log && !log.answered_at) {
+    await base44.asServiceRole.entities.CallLog.update(log.id, {
       status: "answered", answered_at: new Date().toISOString(),
-      answered_by_employee_id: state.assigned_employee_id || null,
     });
-    return;
   }
 }
 
