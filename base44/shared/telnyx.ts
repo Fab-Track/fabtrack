@@ -21,6 +21,30 @@ export function json(obj, status) {
   return new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
 }
 
+// Base64 for Telnyx client_state (UTF-8 safe, no Node Buffer in the Deno runtime).
+export function b64Encode(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+// Single Telnyx API call. Returns { ok, status, body } instead of throwing so callers
+// can report provider errors to the UI. Key defaults to the TELNYX_API_KEY secret.
+export async function telnyx(method, path, body, { apiKey, timeoutMs = 15000 } = {}) {
+  const res = await fetch(`https://api.telnyx.com/v2${path}`, {
+    method,
+    headers: {
+      "Authorization": `Bearer ${apiKey || Deno.env.get("TELNYX_API_KEY")}`,
+      "Content-Type": "application/json",
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const parsed = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, body: parsed };
+}
+
 // Find the thread for (org, sending number, contact phone) or create it.
 // incrementUnread is true for inbound traffic only.
 export async function findOrCreateConversation(base44, {
