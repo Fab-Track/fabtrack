@@ -7,13 +7,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CheckCircle2 } from "lucide-react";
 import { PhoneInput } from "@/components/ui/PhoneInput";
+import { Checkbox } from "@/components/ui/checkbox";
+import { CONSENT_TEXT } from "@/lib/smsConsent";
 
 const JOB_TYPES = ["Fence", "Gate", "Railing", "Staircase", "Custom Structure", "Other"];
 
 export default function LeadForm() {
   const [form, setForm] = useState({
     name: "", phone: "", email: "", address: "",
-    project_type: "", description: "",
+    project_type: "", description: "", sms_consent: false,
   });
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -33,7 +35,7 @@ export default function LeadForm() {
         setLoading(false);
         return;
       }
-      await base44.functions.invoke("submitLead", { ...form, org_id: orgId });
+      await base44.functions.invoke("submitLead", { ...form, org_id: orgId, consent_text: CONSENT_TEXT });
       setSubmitted(true);
     } catch (err) {
       setError("Something went wrong. Please try again or call us directly.");
@@ -99,6 +101,14 @@ export default function LeadForm() {
               required
             />
           </div>
+          <label className="flex items-start gap-2 cursor-pointer select-none rounded-lg border bg-muted/40 p-3">
+            <Checkbox
+              checked={form.sms_consent}
+              onCheckedChange={(checked) => f("sms_consent", checked === true)}
+              className="mt-0.5"
+            />
+            <span className="text-xs text-muted-foreground leading-relaxed">{CONSENT_TEXT}</span>
+          </label>
           {error && <p className="text-sm text-destructive">{error}</p>}
           <Button type="submit" className="w-full" disabled={loading}>
             {loading ? "Submitting…" : "Submit Quote Request"}

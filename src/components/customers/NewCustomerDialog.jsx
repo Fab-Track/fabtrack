@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import AddressAutocomplete from "@/components/ui/AddressAutocomplete";
 import LocationFields from "@/components/customers/LocationFields";
 import { findCustomerMatches } from "@/lib/customerMatch";
+import { CONSENT_TEXT, toE164 } from "@/lib/smsConsent";
 
 const CUSTOMER_TYPES = [
   "Homeowner",
@@ -32,6 +33,7 @@ const EMPTY_FORM = {
   display_name: "",
   phone: "",
   email: "",
+  sms_consent: false,
   address_street: "",
   address_city: "",
   address_state: "",
@@ -203,6 +205,27 @@ export default function NewCustomerDialog({ open, onClose, onCreated, title = "N
       }
 
       const created = await base44.entities.Customer.create(payload);
+
+      // Consent is recorded after the customer exists; a failure here must not undo the customer.
+      if (form.sms_consent) {
+        const phoneE164 = toE164(created.phone || form.phone);
+        if (phoneE164) {
+          try {
+            await base44.entities.ContactConsent.create({
+              organization_id: writeOrgId,
+              phone_e164: phoneE164,
+              customer_id: created.id,
+              status: "opted_in",
+              source: "web_form",
+              consent_text: CONSENT_TEXT,
+              captured_at: new Date().toISOString(),
+            });
+          } catch (err) {
+            console.error("ContactConsent create failed", err);
+          }
+        }
+      }
+
       return created;
     },
     onSuccess: (newCustomer) => {
@@ -388,6 +411,15 @@ export default function NewCustomerDialog({ open, onClose, onCreated, title = "N
                 />
               </div>
             </div>
+
+            <label className="flex items-start gap-2 cursor-pointer select-none rounded-lg border bg-muted/40 p-3">
+              <Checkbox
+                checked={form.sms_consent}
+                onCheckedChange={(checked) => f("sms_consent", checked === true)}
+                className="mt-0.5"
+              />
+              <span className="text-xs text-muted-foreground leading-relaxed">{CONSENT_TEXT}</span>
+            </label>
 
             <AddressAutocomplete
               values={{

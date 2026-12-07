@@ -1,10 +1,13 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { normalizeE164 } from '../../shared/telnyx.ts';
+
+const CONSENT_TEXT = "I agree to receive text messages from High Country Metal Works about my project, quotes, and invoices. Msg & data rates may apply. Reply STOP to opt out, HELP for help.";
 
 export default async function(req) {
   try {
     const base44 = createClientFromRequest(req);
     const body = await req.json();
-    const { name, phone, email, address, project_type, description, org_id } = body;
+    const { name, phone, email, address, project_type, description, org_id, sms_consent, consent_text } = body;
 
     const orgId = org_id;
     if (!orgId) {
@@ -79,6 +82,25 @@ export default async function(req) {
       is_read: false,
       target_roles: ["admin", "owner", "estimator"]
     });
+
+    // SMS opt-in captured on the web form
+    if (sms_consent === true) {
+      const phoneE164 = normalizeE164(phone);
+      if (phoneE164) {
+        const forwarded = req.headers.get("x-forwarded-for") || "";
+        const ipAddress = forwarded.split(",")[0].trim() || req.headers.get("cf-connecting-ip") || req.headers.get("x-real-ip") || "";
+        await base44.asServiceRole.entities.ContactConsent.create({
+          organization_id: orgId,
+          phone_e164: phoneE164,
+          customer_id: customer.id,
+          status: "opted_in",
+          source: "web_form",
+          consent_text: consent_text || CONSENT_TEXT,
+          captured_at: new Date().toISOString(),
+          ...(ipAddress ? { ip_address: ipAddress } : {}),
+        });
+      }
+    }
 
     return Response.json({ success: true, job_id: job.id, customer_id: customer.id, job_number: jobNumber });
   } catch (error) {
