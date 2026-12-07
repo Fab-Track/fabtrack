@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
@@ -6,13 +6,13 @@ import { Plus, X } from "lucide-react";
 
 const MAX_SAMPLES = 5;
 
-export default function SampleMessagesField() {
-  const [messages, setMessages] = useState(["", ""]);
-
-  const update = (index, value) =>
-    setMessages((prev) => prev.map((m, i) => (i === index ? value : m)));
-  const add = () => setMessages((prev) => (prev.length >= MAX_SAMPLES ? prev : [...prev, ""]));
-  const remove = (index) => setMessages((prev) => prev.filter((_, i) => i !== index));
+export default function SampleMessagesField({ value = [], onChange }) {
+  const update = (index, text) =>
+    onChange?.(value.map((m, i) => (i === index ? text : m)));
+  const add = () => {
+    if (value.length < MAX_SAMPLES) onChange?.([...value, ""]);
+  };
+  const remove = (index) => onChange?.(value.filter((_, i) => i !== index));
 
   return (
     <div className="space-y-2">
@@ -20,11 +20,11 @@ export default function SampleMessagesField() {
       <p className="text-[11px] text-muted-foreground">
         Up to {MAX_SAMPLES} examples of what your shop will send. At least two, and include STOP and HELP language.
       </p>
-      {messages.map((value, index) => (
+      {value.map((message, index) => (
         <div key={index} className="flex items-start gap-2">
           <Textarea
             rows={2}
-            value={value}
+            value={message}
             onChange={(e) => update(index, e.target.value)}
             placeholder={
               index === 0
@@ -38,7 +38,7 @@ export default function SampleMessagesField() {
             variant="ghost"
             size="icon"
             onClick={() => remove(index)}
-            disabled={messages.length === 1}
+            disabled={value.length === 1}
             className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
             aria-label="Remove sample message"
           >
@@ -51,7 +51,7 @@ export default function SampleMessagesField() {
         variant="outline"
         size="sm"
         onClick={add}
-        disabled={messages.length >= MAX_SAMPLES}
+        disabled={value.length >= MAX_SAMPLES}
         className="gap-1.5 h-8"
       >
         <Plus className="w-3.5 h-3.5" /> Add sample
