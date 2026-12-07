@@ -17,7 +17,7 @@
 // isolation is enforced by resolving organization_id from the number and scoping to it.
 
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
-import { normalizeE164, rowsOf, json, findOrCreateConversation } from '../../shared/telnyx.ts';
+import { normalizeE164, rowsOf, json, b64Encode, telnyx, findOrCreateConversation } from '../../shared/telnyx.ts';
 
 const TELNYX_API = "https://api.telnyx.com/v2";
 
@@ -74,6 +74,14 @@ export default async function (req) {
 
       case eventType === "call.initiated":
         await handleInboundCall({ organization_id, phoneNumber, payload });
+        break;
+
+      case eventType === "call.answered":
+        await handleCallAnswered({ payload });
+        break;
+
+      case eventType === "call.gather.ended":
+        await handleGatherEnded({ payload });
         break;
 
       case eventType.startsWith("brand."):
@@ -269,6 +277,10 @@ async function handleMessageStatus({ organization_id, payload }) {
 // Handler: inbound call  (Phase 2 — structure in place, ring is a TODO)
 // ---------------------------------------------------------------------------
 async function handleInboundCall({ organization_id, phoneNumber, payload }) {
+  // Outbound legs (click-to-call, forwards) also fire call.initiated — only incoming calls
+  // ring the shop and get an inbound CallLog.
+  if (payload.direction !== "incoming" && payload.direction !== "inbound") return;
+
   const fromE164 = normalizeE164(payload.from);
   const match = await matchPhoneOwner(organization_id, fromE164);
   const conversation = await findOrCreateConversation(base44, {
@@ -300,6 +312,64 @@ async function handleInboundCall({ organization_id, phoneNumber, payload }) {
   // TwilioPhoneNumber.ring_strategy; on no-answer take voicemail + send the missed-call
   // text via sendSms() using CommsProfile.missed_call_message; update this CallLog on later
   // events. Stubbed so routing is correct now.
+}
+
+// ---------------------------------------------------------------------------
+// Handler: call answered — outbound click-to-call bridge
+// Leg A rings the employee; they press 1, then Leg B rings the customer; both are
+// bridged together. Inbound forward legs bridge the caller to the staff phone.
+// ---------------------------------------------------------------------------
+async function handleCallAnswered({ payload }) {
+  const state = decodeClientState(payload.client_state);
+  if (!state) return;
+
+  if (state.purpose === "click_to_call_legA") {           // employee answered -> confirm human
+    await telnyx("POST", `/calls/${payload.call_control_id}/actions/gather_using_speak`, {
+      payload: `Call with ${state.customer_name || "your customer"}. Press 1 to connect, or hang up to cancel.`,
+      voice: "female", language: "en-US",
+      valid_digits: "1", minimum_digits: 1, maximum_digits: 1, timeout_millis: 10000,
+      client_state: payload.client_state,
+    });
+    return;
+  }
+  if (state.purpose === "click_to_call_legB") {           // customer answered -> record? -> bridge
+    if (state.record && state.recording_announcement_text) {
+      await telnyx("POST", `/calls/${payload.call_control_id}/actions/speak`,
+        { payload: state.recording_announcement_text, voice: "female", language: "en-US" });
+      await telnyx("POST", `/calls/${payload.call_control_id}/actions/record_start`,
+        { format: "mp3", channels: "dual" });
+    }
+    await telnyx("POST", `/calls/${state.legA_call_control_id}/actions/bridge`,
+      { call_control_id: payload.call_control_id });
+    await updateCallLogByControlId(state.legA_call_control_id,
+      { status: "answered", answered_at: new Date().toISOString() });
+    return;
+  }
+  if (state.purpose === "inbound_forward_legB") {          // staff phone answered -> bridge to caller
+    await telnyx("POST", `/calls/${state.inbound_leg}/actions/bridge`,
+      { call_control_id: payload.call_control_id });
+    await updateCallLogByControlId(state.inbound_leg, {
+      status: "answered", answered_at: new Date().toISOString(),
+      answered_by_employee_id: state.assigned_employee_id || null,
+    });
+    return;
+  }
+}
+
+// Employee pressed a digit (or the gather timed out) on Leg A.
+async function handleGatherEnded({ payload }) {
+  const state = decodeClientState(payload.client_state);
+  if (!state || state.purpose !== "click_to_call_legA") return;
+  if (payload.digits !== "1") {                            // no confirm -> cancel
+    await telnyx("POST", `/calls/${payload.call_control_id}/actions/hangup`, {});
+    await updateCallLogByControlId(payload.call_control_id, { status: "missed" });
+    return;
+  }
+  const legBState = b64Encode(JSON.stringify({ ...state, purpose: "click_to_call_legB",
+    legA_call_control_id: payload.call_control_id }));
+  await telnyx("POST", "/calls", {
+    connection_id: payload.connection_id,
+    to: state.to_customer_e164, from: state.business_number, client_state: legBState });
 }
 
 // ---------------------------------------------------------------------------
@@ -450,6 +520,27 @@ async function helpText(organization_id) {
   ));
   const name = orgs[0]?.name || "our shop";
   return `${name}: Msg&data rates may apply. Reply STOP to unsubscribe. Contact us for help.`;
+}
+
+// client_state is base64(JSON) set by startCall / the gather step. Decode UTF-8 safe.
+function decodeClientState(clientState) {
+  if (!clientState) return null;
+  try {
+    const bin = atob(clientState);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+}
+
+async function updateCallLogByControlId(callControlId, patch) {
+  if (!callControlId) return;
+  const rows = rowsOf(await base44.asServiceRole.entities.CallLog.filter(
+    { call_control_id: callControlId }, { limit: 1 },
+  ));
+  if (!rows.length) return;
+  await base44.asServiceRole.entities.CallLog.update(rows[0].id, patch);
 }
 
 function b64ToBytes(b64) {
