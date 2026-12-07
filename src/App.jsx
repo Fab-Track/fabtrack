@@ -83,6 +83,7 @@ const Documents        = lazyRetry(() => import('@/pages/Documents'), 'Documents
 const LeadForm         = lazyRetry(() => import('@/pages/LeadForm'), 'LeadForm');
 const EmployeeProfilePage  = lazyRetry(() => import('@/pages/EmployeeProfilePage'), 'EmployeeProfilePage');
 const Settings         = lazyRetry(() => import('@/pages/Settings'), 'Settings');
+const TextingSetup     = lazyRetry(() => import('@/pages/TextingSetup'), 'TextingSetup');
 const EstimatePage     = lazyRetry(() => import('@/pages/EstimatePage'), 'EstimatePage');
 const EstimateView     = lazyRetry(() => import('@/pages/EstimateView'), 'EstimateView');
 const InvoiceView      = lazyRetry(() => import('@/pages/InvoiceView'), 'InvoiceView');
@@ -311,6 +312,7 @@ const AuthenticatedApp = () => {
           <Route path="/employees/:id" element={<EmployeeProfilePage />} />
           <Route path="/documents" element={<Documents />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/settings/texting-setup" element={<TextingSetup />} />
           <Route path="/account" element={<Account />} />
           <Route path="/my-timesheet" element={<MyTimesheet />} />
           <Route path="/admin-payroll" element={<AdminPayroll />} />
