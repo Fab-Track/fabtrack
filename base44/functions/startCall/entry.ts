@@ -29,6 +29,11 @@ export default async function (req) {
 
     const toCustomer = normalizeE164(to_customer_e164);
     if (!toCustomer) return json({ ok: false, error: "invalid customer number" }, 400);
+    // Must be a full dialable number: country code + 10 digits. Guards against inputs
+    // that normalize to a short, valid-looking string (e.g. "+1XXXXXXXXXX" -> "+1").
+    if (toCustomer.replace(/\D/g, "").length < 11) {
+      return json({ ok: false, error: "invalid customer number" }, 400);
+    }
 
     // Voice must be provisioned for this shop.
     const profiles = (await base44.asServiceRole.entities.CommsProfile.filter(
