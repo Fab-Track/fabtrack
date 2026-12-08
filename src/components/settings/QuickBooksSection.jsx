@@ -7,7 +7,7 @@ import { Separator } from "@/components/ui/separator";
 import { BookOpen, CheckCircle2, Circle, RefreshCw, ExternalLink } from "lucide-react";
 import QboItemMappingTable from "./QboItemMappingTable";
 
-export default function QuickBooksSection() {
+export default function QuickBooksSection({ hideTitle = false }) {
   const { data: status, isLoading, refetch, isFetching } = useQuery({
     queryKey: ["qboStatus"],
     queryFn: async () => {
@@ -21,16 +21,18 @@ export default function QuickBooksSection() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center">
-            <BookOpen className="w-5 h-5 text-emerald-600" />
+        {!hideTitle && (
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center">
+              <BookOpen className="w-5 h-5 text-emerald-600" />
+            </div>
+            <div>
+              <h3 className="font-semibold text-sm">QuickBooks Online</h3>
+              <p className="text-xs text-muted-foreground">Push invoices to QBO and pull payment status back automatically</p>
+            </div>
           </div>
-          <div>
-            <h3 className="font-semibold text-sm">QuickBooks Online</h3>
-            <p className="text-xs text-muted-foreground">Push invoices to QBO and pull payment status back automatically</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
+        )}
+        <div className={`flex items-center gap-2 ${hideTitle ? "ml-auto" : ""}`}>
           {isLoading ? (
             <Badge variant="outline" className="text-muted-foreground">Checking…</Badge>
           ) : connected ? (

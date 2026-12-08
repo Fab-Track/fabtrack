@@ -1,13 +1,15 @@
 import React, { useState } from "react";
 import {
-  Mail, Smartphone, Send, ArrowLeft, Plug, ChevronRight,
-  CheckCircle2, Circle, AlertCircle, Sparkles
+  Mail, Smartphone, Send, ArrowLeft, Plug, ChevronRight, ChevronDown,
+  CheckCircle2, Circle, AlertCircle, Sparkles, BookOpen, CreditCard
 } from "lucide-react";
 import GmailSenderSection from "./GmailSenderSection";
 import ResendEmailSection from "./ResendEmailSection";
 import PhoneNumbersTable from "./PhoneNumbersTable";
 import ProjectBlueSection from "./ProjectBlueSection";
 import ConversationEmailSection from "./ConversationEmailSection";
+import QuickBooksSection from "./QuickBooksSection";
+import StripeSettingsSection from "./StripeSettingsSection";
 
 const INTEGRATIONS = [
   {
@@ -161,6 +163,34 @@ function IntegrationDetail({ integration, status, onBack, onStatusChange }) {
   );
 }
 
+function ExpandableIntegration({ icon: Icon, iconBg, iconColor, name, description, children }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="bg-white border border-border rounded-xl overflow-hidden">
+      <button
+        onClick={() => setOpen(o => !o)}
+        className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left hover:bg-muted/40 transition-colors"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className={`w-11 h-11 rounded-xl ${iconBg} flex items-center justify-center shrink-0`}>
+            <Icon className={`w-5 h-5 ${iconColor}`} />
+          </div>
+          <div className="min-w-0">
+            <h3 className="font-semibold text-sm">{name}</h3>
+            <p className="text-xs text-muted-foreground truncate">{description}</p>
+          </div>
+        </div>
+        <ChevronDown className={`w-4 h-4 shrink-0 text-muted-foreground transition-transform ${open ? "" : "-rotate-90"}`} />
+      </button>
+      {open && (
+        <div className="px-5 pb-5 pt-4 border-t">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function IntegrationsSection() {
   const [selectedId, setSelectedId] = useState(null);
   const [statuses, setStatuses] = useState({});
@@ -217,6 +247,29 @@ export default function IntegrationsSection() {
             onClick={() => setSelectedId(integration.id)}
           />
         ))}
+      </div>
+
+      {/* Accounting & payments */}
+      <div className="space-y-3">
+        <ExpandableIntegration
+          icon={BookOpen}
+          iconBg="bg-emerald-50"
+          iconColor="text-emerald-600"
+          name="QuickBooks Online"
+          description="Push invoices to QuickBooks and pull payment status back automatically"
+        >
+          <QuickBooksSection hideTitle />
+        </ExpandableIntegration>
+
+        <ExpandableIntegration
+          icon={CreditCard}
+          iconBg="bg-indigo-50"
+          iconColor="text-indigo-600"
+          name="Stripe Payments"
+          description="Connect your Stripe account to accept customer invoice payments"
+        >
+          <StripeSettingsSection hideTitle />
+        </ExpandableIntegration>
       </div>
     </div>
   );

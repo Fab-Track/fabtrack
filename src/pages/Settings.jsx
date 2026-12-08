@@ -18,10 +18,8 @@ import ServiceCatalogSection from "@/components/settings/ServiceCatalogSection";
 import AdminActivityLogSection from "@/components/settings/AdminActivityLogSection";
 import JobCostingSection from "@/components/settings/JobCostingSection";
 import AttachmentCategoriesSection from "@/components/settings/AttachmentCategoriesSection";
-import StripeSettingsSection from "@/components/settings/StripeSettingsSection";
 import JobDetailOptionsSection from "@/components/settings/JobDetailOptionsSection";
 import GHLLeadWebhookSection from "@/components/settings/GHLLeadWebhookSection";
-import QuickBooksSection from "@/components/settings/QuickBooksSection";
 import DocumentTemplatesSection from "@/components/settings/DocumentTemplatesSection";
 import SecuritySection from "@/components/settings/SecuritySection";
 import PayrollSettingsSection from "@/components/settings/PayrollSettingsSection";
@@ -47,8 +45,6 @@ const ALL_ITEMS = [
   { id: "ghl_webhook",  label: "Lead Webhook",           icon: Globe,           ownerOnly: true,  group: "comms" },
 
   { id: "integrations", label: "Integrations",           icon: Plug,            ownerOnly: true,  group: "integrations" },
-  { id: "quickbooks",   label: "QuickBooks Online",      icon: BookOpen,        ownerOnly: true,  group: "integrations" },
-  { id: "stripe",       label: "Stripe Payments",        icon: CreditCard,      ownerOnly: true,  group: "integrations" },
 
   { id: "billing",      label: "Billing",                icon: CreditCard,      ownerOnly: true,  group: "admin" },
   { id: "payroll_settings", label: "Payroll",            icon: Timer,           ownerOnly: true,  group: "admin" },
@@ -109,8 +105,6 @@ export default function Settings() {
       case "jobboard":     return <JobBoardSettingsSection />;
       case "catalog":      return <ServiceCatalogSection />;
       case "contracts":    return <DocumentTemplatesSection />;
-      case "stripe":       return <StripeSettingsSection />;
-      case "quickbooks":   return <QuickBooksSection />;
       case "billing":      return <BillingSection />;
       case "payroll_settings": return <PayrollSettingsSection />;
       case "security":     return <SecuritySection />;

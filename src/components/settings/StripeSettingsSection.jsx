@@ -5,7 +5,7 @@ import { CreditCard, CheckCircle2, AlertCircle, Loader2, ExternalLink } from "lu
 import { toast } from "sonner";
 import { base44 } from "@/api/base44Client";
 
-export default function StripeSettingsSection() {
+export default function StripeSettingsSection({ hideTitle = false }) {
   const [loading, setLoading] = useState(true);
   const [connecting, setConnecting] = useState(false);
   const [status, setStatus] = useState(null); // { status, charges_enabled, details_submitted }
@@ -55,12 +55,14 @@ export default function StripeSettingsSection() {
 
   return (
     <div className="space-y-6 max-w-lg">
-      <div>
-        <h2 className="font-semibold text-base">Stripe Payments</h2>
-        <p className="text-sm text-muted-foreground">
-          Connect your Stripe account to accept customer invoice payments.
-        </p>
-      </div>
+      {!hideTitle && (
+        <div>
+          <h2 className="font-semibold text-base">Stripe Payments</h2>
+          <p className="text-sm text-muted-foreground">
+            Connect your Stripe account to accept customer invoice payments.
+          </p>
+        </div>
+      )}
 
       {/* Status card */}
       <div className="border rounded-xl p-5 space-y-3">
