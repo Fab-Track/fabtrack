@@ -21,6 +21,7 @@ import AttachmentCategoriesSection from "@/components/settings/AttachmentCategor
 import JobDetailOptionsSection from "@/components/settings/JobDetailOptionsSection";
 import GHLLeadWebhookSection from "@/components/settings/GHLLeadWebhookSection";
 import DocumentTemplatesSection from "@/components/settings/DocumentTemplatesSection";
+import TextingSetup from "@/pages/TextingSetup";
 import SecuritySection from "@/components/settings/SecuritySection";
 import PayrollSettingsSection from "@/components/settings/PayrollSettingsSection";
 import { Input } from "@/components/ui/input";
@@ -45,6 +46,7 @@ const ALL_ITEMS = [
   { id: "ghl_webhook",  label: "Lead Webhook",           icon: Globe,           ownerOnly: true,  group: "comms" },
 
   { id: "integrations", label: "Integrations",           icon: Plug,            ownerOnly: true,  group: "integrations" },
+  { id: "texting_setup", label: "Texting Setup",         icon: MessageSquare,   ownerOnly: true,  group: "integrations" },
 
   { id: "billing",      label: "Billing",                icon: CreditCard,      ownerOnly: true,  group: "admin" },
   { id: "payroll_settings", label: "Payroll",            icon: Timer,           ownerOnly: true,  group: "admin" },
@@ -101,6 +103,7 @@ export default function Settings() {
       case "notifications":return <NotificationsSection isOwner={isOwner} userRole={userRoles[0] || "user"} />;
       case "templates":    return <MessageTemplatesSection />;
       case "integrations": return <IntegrationsSection />;
+      case "texting_setup": return <TextingSetup embedded />;
       case "ghl_webhook":  return <GHLLeadWebhookSection />;
       case "jobboard":     return <JobBoardSettingsSection />;
       case "catalog":      return <ServiceCatalogSection />;

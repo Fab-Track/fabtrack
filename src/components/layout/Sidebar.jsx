@@ -43,7 +43,6 @@ const ALL_ITEMS = {
   payroll:        { label: "Time & Payroll",   icon: Clock,           path: "/admin-payroll" },
   billing:        { label: "Billing",          icon: CreditCard,      path: "/billing" },
   settings:       { label: "Settings",         icon: Settings,        path: "/settings" },
-  textingSetup:   { label: "Texting Setup",    icon: MessageCircle,   path: "/settings/texting-setup" },
   superAdmin:     { label: "Super Admin",      icon: Shield,          path: "/super-admin" },
 };
 
@@ -55,7 +54,7 @@ const ROLE_NAV = {
     { group: "OPERATIONS",  items: ["calendar", "reports", "schedule", "workCenters"] },
     { group: "SHOP",        items: ["shopFloor", "craftsmanScore", "employees"] },
     { group: "PAYROLL",     items: ["payroll"] },
-    { group: "ACCOUNT",     items: ["billing", "settings", "textingSetup"] },
+    { group: "ACCOUNT",     items: ["billing", "settings"] },
   ],
   owner: [
     { group: "OVERVIEW",    items: ["dashboard", "assistant", "messages"] },
@@ -63,7 +62,7 @@ const ROLE_NAV = {
     { group: "OPERATIONS",  items: ["calendar", "reports", "schedule", "workCenters"] },
     { group: "SHOP",        items: ["shopFloor", "craftsmanScore", "employees"] },
     { group: "PAYROLL",     items: ["payroll"] },
-    { group: "ACCOUNT",     items: ["billing", "settings", "textingSetup"] },
+    { group: "ACCOUNT",     items: ["billing", "settings"] },
   ],
   shop_manager: [
     { group: "OVERVIEW",    items: ["dashboard", "assistant", "messages"] },

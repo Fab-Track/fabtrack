@@ -9,7 +9,7 @@ import TextingSetupForm from "@/components/settings/texting/TextingSetupForm";
 const POLL_MS = 15000;
 const rowsOf = (page) => (Array.isArray(page) ? page : page?.items || []);
 
-export default function TextingSetup() {
+export default function TextingSetup({ embedded = false }) {
   const [organizationId, setOrganizationId] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -52,16 +52,18 @@ export default function TextingSetup() {
   };
 
   return (
-    <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-4">
-      <div className="flex items-start gap-3">
-        <div className="w-10 h-10 rounded-xl bg-accent/15 flex items-center justify-center shrink-0">
-          <MessageSquare className="w-5 h-5 text-accent" />
+    <div className={embedded ? "space-y-4" : "p-4 md:p-6 max-w-6xl mx-auto space-y-4"}>
+      {!embedded && (
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-accent/15 flex items-center justify-center shrink-0">
+            <MessageSquare className="w-5 h-5 text-accent" />
+          </div>
+          <div>
+            <h1 className="text-lg font-bold leading-tight">Set up texting</h1>
+            <p className="text-xs text-muted-foreground">Register your shop for A2P 10DLC texting.</p>
+          </div>
         </div>
-        <div>
-          <h1 className="text-lg font-bold leading-tight">Set up texting</h1>
-          <p className="text-xs text-muted-foreground">Register your shop for A2P 10DLC texting.</p>
-        </div>
-      </div>
+      )}
 
       {loading ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground py-8">
