@@ -7,9 +7,10 @@ import { Link } from "react-router-dom";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Check, ChevronRight, User, CalendarDays, Plus, ListTodo } from "lucide-react";
+import { Check, ChevronRight, User, CalendarDays, Plus, ListTodo, Pencil } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import NewTaskDialog from "./NewTaskDialog";
+import TaskEditDialog from "./TaskEditDialog";
 
 /**
  * Dashboard-wide To-Do list, sourced from To-Do notes across all jobs.
@@ -22,6 +23,7 @@ export default function DashboardTodoList() {
   const [showCompleted, setShowCompleted] = useState(false);
   const [onlyMine, setOnlyMine] = useState(false);
   const [showNewTask, setShowNewTask] = useState(false);
+  const [editingTodo, setEditingTodo] = useState(null);
 
   const { data: jobs = [], isLoading: jobsLoading } = useQuery({
     queryKey: ["dashboardTodoJobs", orgFilter],
@@ -124,6 +126,7 @@ export default function DashboardTodoList() {
         <div className="divide-y">
           {filtered.slice(0, 20).map(todo => {
             const isTask = todo._type === "task";
+            const canEdit = isTask ? todo.created_by_id === user?.id : todo.author_id === user?.id;
             const content = (
               <>
                 <button
@@ -171,6 +174,19 @@ export default function DashboardTodoList() {
                   <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
                     <User className="w-3 h-3" />{todo.assignee_name || "Unassigned"}
                   </span>
+                  {canEdit && (
+                    <button
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setEditingTodo(todo);
+                      }}
+                      className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
+                      title="Edit task"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                   {!isTask && <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/40" />}
                 </div>
               </>
@@ -201,6 +217,14 @@ export default function DashboardTodoList() {
       )}
 
       <NewTaskDialog open={showNewTask} onOpenChange={setShowNewTask} />
+
+      {editingTodo && (
+        <TaskEditDialog
+          todo={editingTodo}
+          job={jobs.find(j => j.id === editingTodo.job_id)}
+          onClose={() => setEditingTodo(null)}
+        />
+      )}
     </div>
   );
 }
