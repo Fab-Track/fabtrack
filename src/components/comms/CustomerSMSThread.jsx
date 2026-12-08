@@ -9,6 +9,7 @@ import { Send, MessageSquare, RefreshCw, AlertCircle } from "lucide-react";
 import { format, parseISO, isValid } from "date-fns";
 import { toast } from "sonner";
 import { useAssignedSmsNumber, formatPhone } from "@/lib/useAssignedSmsNumber";
+import { smsFailureMessage } from "@/lib/smsSendErrors";
 
 function JobTagPill({ jobNumber, jobName }) {
   if (!jobNumber) return null;
@@ -81,14 +82,15 @@ export default function CustomerSMSThread({ customer, jobFilter = null }) {
     staleTime: 60000,
   });
 
-  const { myEmployee, myAssignedNumber, mainNumber } = useAssignedSmsNumber(user?.email, true);
+  const { myEmployee, mainNumber } = useAssignedSmsNumber(user?.email, true);
 
-  const effectiveFromPhone = myAssignedNumber
-    || mainNumber?.phone_number
+  // sendSms resolves the sending number server-side: the thread's number when one exists,
+  // else the shop's main active number.
+  const effectiveFromPhone = mainNumber?.phone_number
     || appSettings?.twilio_from_number
     || "";
   const effectiveFromName = myEmployee?.preferred_name || myEmployee?.name || user?.full_name || "High Country Metal Works";
-  const usingMainFallback = !myAssignedNumber;
+  const usingMainFallback = !mainNumber?.phone_number;
 
   const { data: messages = [], isLoading, refetch } = useQuery({
     queryKey: ["commMessages", "sms", customer?.id],
@@ -112,38 +114,28 @@ export default function CustomerSMSThread({ customer, jobFilter = null }) {
 
     setSending(true);
 
-    // Create record
-    const msgRecord = await base44.entities.CommMessage.create({
-      customer_id: customer.id,
-      customer_name: customer.name,
-      channel: "SMS",
-      direction: "outbound",
-      status: "sent",
-      to_name: customer.name,
-      to_phone: customer.phone,
-      from_name: effectiveFromName,
-      from_phone: effectiveFromPhone,
-      body: replyText,
-      sent_at: new Date().toISOString(),
-    });
+    try {
+      // sendSms creates both the CommMessage and its conversation.
+      const resp = await base44.functions.invoke("sendSms", {
+        to: customer.phone,
+        body: replyText,
+        customer_id: customer.id,
+        from_name: effectiveFromName,
+        to_name: customer.name,
+      });
 
-    // Fire send
-    const resp = await base44.functions.invoke("sendCustomerMessage", {
-      message_id: msgRecord.id,
-      channel: "SMS",
-      to_phone: customer.phone,
-      from_phone: effectiveFromPhone,
-      message_body: replyText,
-    });
-
-    if (resp.data?.ok) {
-      setReplyText("");
-      toast.success("SMS sent!");
-      qc.invalidateQueries({ queryKey: ["commMessages", "sms", customer.id] });
-    } else {
-      toast.error("Send failed: " + (resp.data?.error || "Unknown error"));
+      if (resp.data?.sent) {
+        setReplyText("");
+        toast.success("SMS sent!");
+        qc.invalidateQueries({ queryKey: ["commMessages", "sms", customer.id] });
+      } else {
+        toast.error(smsFailureMessage(resp.data?.reason));
+      }
+    } catch (err) {
+      toast.error(smsFailureMessage(err.response?.data?.reason || err.message));
+    } finally {
+      setSending(false);
     }
-    setSending(false);
   }
 
   function handleKeyDown(e) {
@@ -218,10 +210,10 @@ export default function CustomerSMSThread({ customer, jobFilter = null }) {
           {usingMainFallback && <AlertCircle className="w-3 h-3" />}
           <span>
             Sending from: {formatPhone(effectiveFromPhone) || "—"}
-            {usingMainFallback ? " — Main Business Number" : ` — ${effectiveFromName}`}
+            {!usingMainFallback && " — Main Business Number"}
           </span>
           {usingMainFallback && (
-            <a href="/settings" className="underline ml-1">Assign a number</a>
+            <a href="/settings" className="underline ml-1">Set up a number</a>
           )}
         </div>
       </div>

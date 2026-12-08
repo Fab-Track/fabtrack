@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { MERGE_FIELDS, resolveMergeFields, smsSegmentCount } from "@/lib/commTemplates";
 import { useAuth } from "@/lib/AuthContext";
 import { useAssignedSmsNumber, formatPhone } from "@/lib/useAssignedSmsNumber";
+import { smsFailureMessage } from "@/lib/smsSendErrors";
 import { AlertCircle, Link as LinkIcon } from "lucide-react";
 
 export default function MessageComposerModal({ open, onClose, job, customer, prefillMessage = null, onSent }) {
@@ -36,7 +37,7 @@ export default function MessageComposerModal({ open, onClose, job, customer, pre
     enabled: open,
   });
 
-  const { myEmployee, myAssignedNumber, mainNumber, numbersWithEmployees, allEmployees } = useAssignedSmsNumber(user?.email, open);
+  const { myEmployee, mainNumber, allEmployees } = useAssignedSmsNumber(user?.email, open);
 
   // Connected conversation email accounts (all connected accounts for the org)
   const { data: allEmailAccounts = [] } = useQuery({
@@ -86,9 +87,6 @@ export default function MessageComposerModal({ open, onClose, job, customer, pre
   // Selected conversation email account (when sending via connected Gmail)
   const [selectedEmailAccountId, setSelectedEmailAccountId] = useState(null);
 
-  // "Send As" state — defaults to current user's number; owner can change
-  const [sendAsNumberId, setSendAsNumberId] = useState(null); // null = use my number
-
   const [channel, setChannel] = useState("SMS");
   const [toName, setToName] = useState("");
   const [toPhone, setToPhone] = useState("");
@@ -105,24 +103,10 @@ export default function MessageComposerModal({ open, onClose, job, customer, pre
   // Derive customer name/contact
   const cust = customer || { name: job?.customer_name, phone: job?.lead_customer_phone, email: job?.lead_customer_email };
 
-  // Compute effective "from" number for SMS
-  // If owner has selected "send as" another number, use that; else use own assigned or main fallback
-  const effectiveSendAsRecord = sendAsNumberId
-    ? numbersWithEmployees.find(n => n.id === sendAsNumberId)
-    : null;
-
-  const effectiveFromPhone = effectiveSendAsRecord?.phone_number
-    || myAssignedNumber
-    || mainNumber?.phone_number
-    || appSettings?.twilio_from_number
-    || "";
-
-  const effectiveFromName = effectiveSendAsRecord
-    ? (effectiveSendAsRecord.employee?.preferred_name || effectiveSendAsRecord.employee?.name || effectiveSendAsRecord.displayName)
-    : (myEmployee?.preferred_name || myEmployee?.name || user?.full_name || "");
-
-  const usingMainFallback = !myAssignedNumber && !effectiveSendAsRecord;
-  const sendingAsOtherUser = !!effectiveSendAsRecord && effectiveSendAsRecord.assigned_employee_id !== myEmployee?.id;
+  // sendSms resolves the sending number itself: the thread's number when one exists,
+  // else the shop's main active number.
+  const mainSmsNumber = mainNumber?.phone_number || appSettings?.twilio_from_number || "";
+  const effectiveFromName = myEmployee?.preferred_name || myEmployee?.name || user?.full_name || "";
 
   // Reset all fields ONLY when the modal opens or prefillMessage changes.
   // appSettings and myEmployee are intentionally excluded from deps — they load
@@ -136,7 +120,6 @@ export default function MessageComposerModal({ open, onClose, job, customer, pre
     setFromName(myEmployee?.preferred_name || myEmployee?.name || user?.full_name || "");
     setFromEmail(myEmployee?.comm_email || myEmployee?.email || "info@highcountrymetalworks.com");
     setFromPhone(appSettings?.twilio_from_number || "");
-    setSendAsNumberId(null);
     setSendAsEmailId(null);
     setSelectedEmailAccountId(null);
     emailAccountSelectedRef.current = false;
@@ -195,7 +178,7 @@ export default function MessageComposerModal({ open, onClose, job, customer, pre
   async function handleSend(saveAs = "sent") {
     if (!body.trim()) { toast.error("Message body is required"); return; }
     if (channel === "SMS" && !toPhone) { toast.error("Recipient phone is required for SMS"); return; }
-    if (channel === "Email" && !toEmail) { toast.error("Recipient email is required"); return; }
+    if (channel === "Email" && !toEmail) { toast.error("Recipient email is required for email"); return; }
     if (channel === "Email" && emailAccounts.length === 0 && appSettings?.system_sender_status !== "connected") {
       toast.error("No email account configured. Ask an admin to connect a shared inbox in Settings > Integrations.");
       return;
@@ -203,16 +186,9 @@ export default function MessageComposerModal({ open, onClose, job, customer, pre
 
     setSending(true);
     const templateName = templates.find(t => t.id === selectedTemplateId)?.name || null;
-
-    // Use effective from details
-    const actualFromPhone = channel === "SMS" ? effectiveFromPhone : fromPhone;
-    const actualSentByName = channel === "SMS"
-      ? (sendingAsOtherUser ? (myEmployee?.name || user?.full_name) : null)
-      : (sendingEmailAsOtherUser ? (myEmployee?.name || user?.full_name) : null);
+    const isSms = channel === "SMS";
 
     // For Email, resolve the actual sender from the selected EmailAccount.
-    // If the dropdown showed an account but state wasn't set yet (race condition),
-    // fall back to the first connected account so the send always goes through Gmail.
     const effectiveEmailAccountId = selectedEmailAccountId
       || (channel === "Email" && emailAccounts.length > 0 ? emailAccounts[0].id : null);
     const selectedEmailAccount = emailAccounts.find(a => a.id === effectiveEmailAccountId);
@@ -223,34 +199,37 @@ export default function MessageComposerModal({ open, onClose, job, customer, pre
     const actualFromName = channel === "Email"
       ? (selectedEmailAccount?.display_name || appSettings?.resend_from_name || effectiveFromEmailName)
       : effectiveFromEmailName;
+    const actualSentByName = sendingEmailAsOtherUser ? (myEmployee?.name || user?.full_name) : null;
 
     let msgRecord = null;
     try {
-      // Create CommMessage record as 'queued' — only updated to 'sent' after
-      // the backend confirms delivery, or 'failed' if the send errors.
-      msgRecord = await base44.entities.CommMessage.create({
-        organization_id: user?.organization_id,
-        job_id: job?.id || null,
-        job_number: job?.job_number || null,
-        job_name: job?.job_name || null,
-        customer_id: customer?.id || null,
-        customer_name: cust?.name || null,
-        channel,
-        status: saveAs === "draft" ? "draft" : "queued",
-        to_name: toName,
-        to_phone: toPhone,
-        to_email: toEmail,
-        from_name: actualFromName,
-        from_email: actualFromEmail,
-        from_phone: actualFromPhone,
-        subject,
-        body,
-        template_id: selectedTemplateId || null,
-        template_name: templateName,
-        sent_by_name: actualSentByName,
-        email_account_id: effectiveEmailAccountId || null,
-        queued_at: new Date().toISOString(),
-      });
+      // Email needs its own record (drafts and Gmail sends reference it). SMS records are
+      // created by sendSms itself — pre-creating one here would duplicate the message.
+      if (!isSms || saveAs === "draft") {
+        msgRecord = await base44.entities.CommMessage.create({
+          organization_id: user?.organization_id,
+          job_id: job?.id || null,
+          job_number: job?.job_number || null,
+          job_name: job?.job_name || null,
+          customer_id: customer?.id || null,
+          customer_name: cust?.name || null,
+          channel,
+          status: saveAs === "draft" ? "draft" : "queued",
+          to_name: toName,
+          to_phone: toPhone,
+          to_email: toEmail,
+          from_name: actualFromName,
+          from_email: actualFromEmail,
+          from_phone: fromPhone,
+          subject,
+          body,
+          template_id: selectedTemplateId || null,
+          template_name: templateName,
+          sent_by_name: actualSentByName,
+          email_account_id: effectiveEmailAccountId || null,
+          queued_at: new Date().toISOString(),
+        });
+      }
 
       if (saveAs === "draft") {
         toast.success("Saved as draft");
@@ -263,8 +242,23 @@ export default function MessageComposerModal({ open, onClose, job, customer, pre
       let sendOk = false;
       let sendError = null;
 
-      // If sending email via a connected conversation account, route through Gmail
-      if (channel === "Email" && effectiveEmailAccountId) {
+      if (isSms) {
+        // sendSms sends through Telnyx and creates the conversation and the CommMessage.
+        const resp = await base44.functions.invoke("sendSms", {
+          to: toPhone,
+          body,
+          customer_id: customer?.id || null,
+          job_id: job?.id || null,
+          from_name: effectiveFromName,
+          to_name: toName || cust?.name || null,
+          sent_by_name: null,
+          job_number: job?.job_number || null,
+          job_name: job?.job_name || null,
+        });
+        sendOk = !!resp.data?.sent;
+        sendError = resp.data?.sent ? null : smsFailureMessage(resp.data?.reason);
+      } else if (effectiveEmailAccountId) {
+        // Email through a connected conversation account routes through Gmail.
         const resp = await base44.functions.invoke("sendConversationEmail", {
           message_id: msgRecord.id,
           email_account_id: effectiveEmailAccountId,
@@ -277,17 +271,15 @@ export default function MessageComposerModal({ open, onClose, job, customer, pre
         sendOk = !!resp.data?.ok;
         sendError = resp.data?.error || "Unknown error";
       } else {
-        // Call send function (Email routes through Gmail system sender; SMS via Twilio)
-        const resp = await base44.functions.invoke("sendCustomerMessage", {
-          message_id: msgRecord.id,
-          channel,
-          to_phone: toPhone,
-          to_email: toEmail,
-          from_phone: actualFromPhone,
-          from_email: actualFromEmail,
-          from_name: actualFromName,
+        // Email through the sender's own Gmail (falls back to the company sender).
+        const html = body
+          .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+        const resp = await base44.functions.invoke("sendGmail", {
+          to: toEmail,
           subject,
-          message_body: body,
+          html_body: html,
+          text_body: body,
+          routing_type: "user_message",
           sender_employee_id: myEmployee?.id || null,
         });
         sendOk = !!resp.data?.ok;
@@ -301,13 +293,11 @@ export default function MessageComposerModal({ open, onClose, job, customer, pre
         onClose();
       } else {
         toast.error("Send failed: " + sendError);
-        // Keep the modal open so the user can retry; CommMessage is already
-        // marked 'failed' by the backend function.
         qc.invalidateQueries({ queryKey: ["commMessages"] });
       }
     } catch (err) {
-      // If the CommMessage was created but the function call threw (e.g. SDK-level
-      // error on 500), mark it as 'failed' so it doesn't sit in 'queued' forever.
+      // If a CommMessage was created but the function call threw, mark it failed so it
+      // doesn't sit in 'queued' forever. SMS records are created by sendSms, so none here.
       if (msgRecord?.id) {
         try {
           await base44.entities.CommMessage.update(msgRecord.id, {
@@ -369,60 +359,18 @@ export default function MessageComposerModal({ open, onClose, job, customer, pre
 
           {/* SMS From — smart display */}
           {channel === "SMS" ? (
-            <div className="space-y-1.5">
-              {isOwner && numbersWithEmployees.length > 1 ? (
-                /* Owner: editable "send as" dropdown */
-                <div>
-                  <Label className="text-xs">Send As</Label>
-                  <Select
-                    value={sendAsNumberId || "mine"}
-                    onValueChange={val => setSendAsNumberId(val === "mine" ? null : val)}
-                  >
-                    <SelectTrigger className="h-8 text-sm">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="mine">
-                        {myAssignedNumber
-                          ? `${effectiveFromName} — ${formatPhone(myAssignedNumber)}`
-                          : `${effectiveFromName} — Main Number`}
-                      </SelectItem>
-                      {numbersWithEmployees
-                        .filter(n => n.assigned_employee_id && n.assigned_employee_id !== myEmployee?.id)
-                        .map(n => (
-                          <SelectItem key={n.id} value={n.id}>
-                            {n.displayName} — {formatPhone(n.phone_number)}
-                          </SelectItem>
-                        ))
-                      }
-                      {mainNumber && !mainNumber.assigned_employee_id && (
-                        <SelectItem value={mainNumber.id}>
-                          Main Business Number — {formatPhone(mainNumber.phone_number)}
-                        </SelectItem>
-                      )}
-                    </SelectContent>
-                  </Select>
-                  {sendingAsOtherUser && (
-                    <p className="text-[10px] text-muted-foreground mt-1">
-                      Will be logged as: "Sent by {myEmployee?.name || user?.full_name} as {effectiveFromName}"
-                    </p>
-                  )}
-                </div>
-              ) : (
-                /* Non-owner: read-only "Sending from" label */
-                <div className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm ${usingMainFallback ? "bg-amber-50 border border-amber-200" : "bg-muted/40"}`}>
-                  {usingMainFallback
-                    ? <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                    : <CheckCircle2 className="w-3.5 h-3.5 text-green-600 shrink-0" />
-                  }
-                  <span className={usingMainFallback ? "text-amber-800" : "text-foreground"}>
-                    Sending from: <strong>{formatPhone(effectiveFromPhone)}</strong>
-                    {usingMainFallback ? " — Main Business Number" : ` — ${effectiveFromName}`}
-                  </span>
-                  {usingMainFallback && (
-                    <a href="/settings" className="ml-auto text-xs text-amber-600 underline shrink-0">Assign a number</a>
-                  )}
-                </div>
+            <div className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm ${mainSmsNumber ? "bg-muted/40" : "bg-amber-50 border border-amber-200"}`}>
+              {mainSmsNumber
+                ? <CheckCircle2 className="w-3.5 h-3.5 text-green-600 shrink-0" />
+                : <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              }
+              <span className={mainSmsNumber ? "text-foreground" : "text-amber-800"}>
+                {mainSmsNumber
+                  ? <>Sending from: <strong>{formatPhone(mainSmsNumber)}</strong> — Main Business Number</>
+                  : "No sending number is set up for this shop."}
+              </span>
+              {!mainSmsNumber && (
+                <a href="/settings" className="ml-auto text-xs text-amber-600 underline shrink-0">Set up in Settings</a>
               )}
             </div>
           ) : (

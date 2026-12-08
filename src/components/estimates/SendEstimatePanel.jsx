@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { base44 } from "@/api/base44Client";
 import { useAuth } from "@/lib/AuthContext";
 import { generateEstimatePDF } from "@/lib/estimatePdf";
+import { smsFailureMessage } from "@/lib/smsSendErrors";
 
 function getBillingEmail(customer) {
   if (!customer) return "";
@@ -101,16 +102,18 @@ export default function SendEstimatePanel({ estimate, job, customer, businessInf
       }
 
       if (showText) {
-        await base44.functions.invoke("sendCustomerMessage", {
-          channel: "SMS",
-          to_phone: phone,
+        // sendSms sends through Telnyx and logs the message against the customer and job.
+        const smsResp = await base44.functions.invoke("sendSms", {
+          to: phone,
           body: finalSmsBody,
-          job_id: job?.id,
-          job_number: job?.job_number,
-          job_name: job?.job_name,
-          customer_id: customer?.id,
-          customer_name: customer?.name,
+          customer_id: customer?.id || null,
+          job_id: job?.id || null,
+          job_number: job?.job_number || null,
+          job_name: job?.job_name || null,
+          from_name: user?.full_name || null,
+          to_name: customer?.name || null,
         });
+        if (!smsResp.data?.sent) throw new Error(smsFailureMessage(smsResp.data?.reason));
       }
 
       onSent?.(to);
