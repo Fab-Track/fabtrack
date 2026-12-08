@@ -25,7 +25,6 @@ Deno.serve(async (req) => {
     }
 
     return Response.json({
-      twilio_from_number: Deno.env.get('TWILIO_FROM_NUMBER') || null,
       system_sender_email: systemSenderEmail,
       system_sender_status: systemSenderStatus,
     });

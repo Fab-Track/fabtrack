@@ -76,19 +76,11 @@ export default function CustomerSMSThread({ customer, jobFilter = null }) {
   const [replyText, setReplyText] = useState("");
   const [sending, setSending] = useState(false);
 
-  const { data: appSettings } = useQuery({
-    queryKey: ["appSettings"],
-    queryFn: () => base44.functions.invoke("getAppSettings", {}).then(r => r.data),
-    staleTime: 60000,
-  });
-
   const { myEmployee, mainNumber } = useAssignedSmsNumber(user?.email, true);
 
   // sendSms resolves the sending number server-side: the thread's number when one exists,
   // else the shop's main active number.
-  const effectiveFromPhone = mainNumber?.phone_number
-    || appSettings?.twilio_from_number
-    || "";
+  const effectiveFromPhone = mainNumber?.phone_number || "";
   const effectiveFromName = myEmployee?.preferred_name || myEmployee?.name || user?.full_name || "High Country Metal Works";
   const usingMainFallback = !mainNumber?.phone_number;
 

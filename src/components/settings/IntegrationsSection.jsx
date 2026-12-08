@@ -1,12 +1,11 @@
 import React, { useState } from "react";
 import {
-  Mail, Phone, Smartphone, Send, ArrowLeft, Plug, ChevronRight,
+  Mail, Smartphone, Send, ArrowLeft, Plug, ChevronRight,
   CheckCircle2, Circle, AlertCircle, Sparkles
 } from "lucide-react";
 import GmailSenderSection from "./GmailSenderSection";
 import ResendEmailSection from "./ResendEmailSection";
-import TwilioSmsSection from "./TwilioSmsSection";
-import TwilioPhoneNumbersTable from "./TwilioPhoneNumbersTable";
+import PhoneNumbersTable from "./PhoneNumbersTable";
 import ProjectBlueSection from "./ProjectBlueSection";
 import ConversationEmailSection from "./ConversationEmailSection";
 
@@ -32,24 +31,15 @@ const INTEGRATIONS = [
     component: ResendEmailSection,
   },
   {
-    id: "twilio",
-    name: "Twilio SMS",
-    category: "Phone & SMS",
-    icon: Phone,
-    iconBg: "bg-orange-50",
-    iconColor: "text-orange-600",
-    description: "Send and receive SMS messages using your organization's own Twilio account credentials. Per-shop isolation.",
-    component: TwilioSmsSection,
-  },
-  {
     id: "phone_numbers",
     name: "Phone Numbers",
     category: "Phone & SMS",
     icon: Smartphone,
     iconBg: "bg-green-50",
     iconColor: "text-green-600",
-    description: "Assign Twilio phone numbers to team members for outgoing SMS and track usage per employee.",
-    component: TwilioPhoneNumbersTable,
+    description: "Assign your shop's phone numbers to team members for outgoing SMS and track usage per employee.",
+    component: PhoneNumbersTable,
+    noStatus: true,
   },
   {
     id: "conversation_email",
@@ -122,7 +112,7 @@ function IntegrationCard({ integration, status, onClick }) {
         <div className={`w-11 h-11 rounded-xl ${integration.iconBg} flex items-center justify-center`}>
           <Icon className={`w-5 h-5 ${integration.iconColor}`} />
         </div>
-        <StatusPill status={status} comingSoon={integration.comingSoon} />
+        {!integration.noStatus && <StatusPill status={status} comingSoon={integration.comingSoon} />}
       </div>
       <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
         {integration.category}
@@ -162,7 +152,7 @@ function IntegrationDetail({ integration, status, onBack, onStatusChange }) {
               <p className="text-xs text-muted-foreground">{integration.category}</p>
             </div>
           </div>
-          <StatusPill status={status} comingSoon={integration.comingSoon} size="lg" />
+          {!integration.noStatus && <StatusPill status={status} comingSoon={integration.comingSoon} size="lg" />}
         </div>
 
         <Component onStatusChange={s => onStatusChange(integration.id, s)} />

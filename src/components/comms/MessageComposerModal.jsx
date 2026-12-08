@@ -105,7 +105,7 @@ export default function MessageComposerModal({ open, onClose, job, customer, pre
 
   // sendSms resolves the sending number itself: the thread's number when one exists,
   // else the shop's main active number.
-  const mainSmsNumber = mainNumber?.phone_number || appSettings?.twilio_from_number || "";
+  const mainSmsNumber = mainNumber?.phone_number || "";
   const effectiveFromName = myEmployee?.preferred_name || myEmployee?.name || user?.full_name || "";
 
   // Reset all fields ONLY when the modal opens or prefillMessage changes.
@@ -119,7 +119,7 @@ export default function MessageComposerModal({ open, onClose, job, customer, pre
     setToEmail(cust?.email || "");
     setFromName(myEmployee?.preferred_name || myEmployee?.name || user?.full_name || "");
     setFromEmail(myEmployee?.comm_email || myEmployee?.email || "info@highcountrymetalworks.com");
-    setFromPhone(appSettings?.twilio_from_number || "");
+    setFromPhone("");
     setSendAsEmailId(null);
     setSelectedEmailAccountId(null);
     emailAccountSelectedRef.current = false;

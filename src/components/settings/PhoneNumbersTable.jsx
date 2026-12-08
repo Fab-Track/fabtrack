@@ -1,13 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import { Phone, Plus, Trash2, AlertCircle, CheckCircle2, Send } from "lucide-react";
+import { Phone, Trash2, AlertCircle, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 
 function formatPhone(e164) {
@@ -19,16 +17,9 @@ function formatPhone(e164) {
   return e164;
 }
 
-export default function TwilioPhoneNumbersTable() {
+export default function PhoneNumbersTable() {
   const qc = useQueryClient();
-  const [showAddDialog, setShowAddDialog] = useState(false);
-  const [addNumber, setAddNumber] = useState("");
-  const [addIsMain, setAddIsMain] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [reassignDialog, setReassignDialog] = useState(null); // { numberId, fromName, toEmployeeId, toName }
-  const [testDialog, setTestDialog] = useState(null); // { number }
-  const [testPhone, setTestPhone] = useState("");
-  const [testing, setTesting] = useState(false);
+  const [reassignDialog, setReassignDialog] = useState(null); // { numberId, fromName, toEmployeeId, toName, phoneDisplay }
 
   const [orgId, setOrgId] = useState(null);
   React.useEffect(() => {
@@ -55,29 +46,9 @@ export default function TwilioPhoneNumbersTable() {
     if (n.assigned_employee_id) assignedMap[n.assigned_employee_id] = n;
   });
 
-  async function handleAdd() {
-    if (!addNumber.trim()) { toast.error("Enter a phone number"); return; }
-    setAdding(true);
-    const resp = await base44.functions.invoke("manageTwilioNumbers", {
-      action: "validateAndAdd",
-      phone_number: addNumber.trim(),
-      is_main: addIsMain,
-    });
-    setAdding(false);
-    if (resp.data?.ok) {
-      toast.success("Phone number added!");
-      qc.invalidateQueries({ queryKey: ["twilioPhoneNumbers"] });
-      setShowAddDialog(false);
-      setAddNumber("");
-      setAddIsMain(false);
-    } else {
-      toast.error(resp.data?.error || "Failed to add number");
-    }
-  }
-
   async function handleRemove(number) {
-    if (!confirm(`Remove ${formatPhone(number.phone_number)} from FabTrack? This does not delete it from Twilio.`)) return;
-    await base44.functions.invoke("manageTwilioNumbers", { action: "removeNumber", number_id: number.id });
+    if (!confirm(`Remove ${formatPhone(number.phone_number)} from FabTrack?`)) return;
+    await base44.functions.invoke("managePhoneNumbers", { action: "removeNumber", number_id: number.id });
     qc.invalidateQueries({ queryKey: ["twilioPhoneNumbers"] });
     qc.invalidateQueries({ queryKey: ["employees"] });
     toast.success("Number removed");
@@ -105,7 +76,7 @@ export default function TwilioPhoneNumbersTable() {
   }
 
   async function doAssign(numberId, employeeId, employeeName) {
-    await base44.functions.invoke("manageTwilioNumbers", {
+    await base44.functions.invoke("managePhoneNumbers", {
       action: "assignNumber",
       number_id: numberId,
       employee_id: employeeId || null,
@@ -117,27 +88,6 @@ export default function TwilioPhoneNumbersTable() {
     setReassignDialog(null);
   }
 
-  async function handleTestSMS() {
-    if (!testPhone.trim()) { toast.error("Enter a phone number to test"); return; }
-    setTesting(true);
-    const resp = await base44.functions.invoke("manageTwilioNumbers", {
-      action: "sendTestSMS",
-      to_phone: testPhone.trim(),
-      from_phone: testDialog.phone_number,
-      from_name: testDialog.assigned_employee_name || "FabTrack",
-    });
-    setTesting(false);
-    if (resp.data?.ok) {
-      if (resp.data?.simulated) {
-        toast.info("Simulated — add Twilio credentials to environment variables first");
-      } else {
-        toast.success("Test SMS sent successfully!");
-      }
-    } else {
-      toast.error("Failed: " + (resp.data?.error || "Unknown error"));
-    }
-  }
-
   // Sort: main first, then by creation
   const sorted = [...phoneNumbers].sort((a, b) => {
     if (a.is_main && !b.is_main) return -1;
@@ -147,14 +97,9 @@ export default function TwilioPhoneNumbersTable() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <div>
-          <h4 className="text-sm font-semibold">Phone Numbers</h4>
-          <p className="text-xs text-muted-foreground">Assign Twilio numbers to team members for outgoing SMS</p>
-        </div>
-        <Button size="sm" variant="outline" onClick={() => setShowAddDialog(true)} className="gap-1.5">
-          <Plus className="w-3.5 h-3.5" /> Add Number
-        </Button>
+      <div>
+        <h4 className="text-sm font-semibold">Phone Numbers</h4>
+        <p className="text-xs text-muted-foreground">Assign your shop's phone numbers to team members for outgoing SMS</p>
       </div>
 
       {isLoading ? (
@@ -162,8 +107,8 @@ export default function TwilioPhoneNumbersTable() {
       ) : sorted.length === 0 ? (
         <div className="border border-dashed rounded-xl py-8 text-center text-muted-foreground">
           <Phone className="w-6 h-6 mx-auto mb-2 opacity-30" />
-          <p className="text-sm">No phone numbers added yet</p>
-          <p className="text-xs mt-1">Click "Add Number" to connect a Twilio number</p>
+          <p className="text-sm">No phone numbers yet</p>
+          <p className="text-xs mt-1">Numbers on your shop's texting account appear here</p>
         </div>
       ) : (
         <div className="border rounded-xl overflow-hidden">
@@ -235,13 +180,6 @@ export default function TwilioPhoneNumbersTable() {
                 {/* Actions */}
                 <div className="flex gap-1">
                   <button
-                    onClick={() => { setTestDialog(num); setTestPhone(""); }}
-                    className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
-                    title="Send test SMS"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                  </button>
-                  <button
                     onClick={() => handleRemove(num)}
                     className="p-1.5 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
                     title="Remove from FabTrack"
@@ -254,43 +192,6 @@ export default function TwilioPhoneNumbersTable() {
           })}
         </div>
       )}
-
-      {/* Add Number Dialog */}
-      <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Add Twilio Phone Number</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div>
-              <Label className="text-xs">Phone Number (E.164 format)</Label>
-              <Input
-                value={addNumber}
-                onChange={e => setAddNumber(e.target.value)}
-                placeholder="+18015550142"
-                className="font-mono"
-              />
-              <p className="text-[10px] text-muted-foreground mt-1">Must be a number in your Twilio account</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                id="isMain"
-                checked={addIsMain}
-                onChange={e => setAddIsMain(e.target.checked)}
-                className="rounded"
-              />
-              <Label htmlFor="isMain" className="text-sm cursor-pointer">Mark as Main Business Number</Label>
-            </div>
-            <div className="flex gap-2 pt-1">
-              <Button onClick={handleAdd} disabled={adding} className="flex-1">
-                {adding ? "Validating…" : "Add Number"}
-              </Button>
-              <Button variant="outline" onClick={() => setShowAddDialog(false)}>Cancel</Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
 
       {/* Reassign Confirmation Dialog */}
       <Dialog open={!!reassignDialog} onOpenChange={() => setReassignDialog(null)}>
@@ -313,38 +214,6 @@ export default function TwilioPhoneNumbersTable() {
                   Confirm Reassign
                 </Button>
                 <Button variant="outline" onClick={() => setReassignDialog(null)}>Cancel</Button>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {/* Test SMS Dialog */}
-      <Dialog open={!!testDialog} onOpenChange={() => setTestDialog(null)}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Test SMS — {testDialog ? formatPhone(testDialog.phone_number) : ""}</DialogTitle>
-          </DialogHeader>
-          {testDialog && (
-            <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">
-                Send a test message from <strong>{formatPhone(testDialog.phone_number)}</strong>
-                {testDialog.assigned_employee_name && ` (${testDialog.assigned_employee_name})`} to verify it's working.
-              </p>
-              <div>
-                <Label className="text-xs">Send test to number</Label>
-                <Input
-                  value={testPhone}
-                  onChange={e => setTestPhone(e.target.value)}
-                  placeholder="+1..."
-                />
-              </div>
-              <div className="flex gap-2">
-                <Button onClick={handleTestSMS} disabled={testing} className="flex-1">
-                  <Send className="w-3.5 h-3.5 mr-1.5" />
-                  {testing ? "Sending…" : "Send Test"}
-                </Button>
-                <Button variant="outline" onClick={() => setTestDialog(null)}>Cancel</Button>
               </div>
             </div>
           )}

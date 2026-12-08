@@ -311,7 +311,7 @@ Each role has a default permission set defined in `lib/permissionsData.js`.
 - `linkEmployeeToUser` — Auto-matches Employee to User by email on registration
 
 ### Communications
-- `sendCustomerMessage` — Sends SMS/Email to customer via Twilio/Gmail
+- `sendSms` — Sends SMS/MMS through Telnyx
 - `sendGmail` — Sends email via employee's connected Gmail
 - `twilioInbound` — Webhook handler for inbound SMS
 - `gmailOAuthStart` / `gmailOAuthCallback` — Gmail OAuth flow
@@ -345,7 +345,7 @@ Each role has a default permission set defined in `lib/permissionsData.js`.
 - `getPlatformAnalytics` — Platform-wide metrics
 - `manageOrgUsers` — Manage users within an org
 - `logSuperAdminAction` — Audit logging
-- `manageTwilioNumbers` — Twilio number assignment
+- `managePhoneNumbers` — Phone number assignment to employees
 
 ### Issues & Error Tracking
 - `reportIssue` — User-submitted issue reports

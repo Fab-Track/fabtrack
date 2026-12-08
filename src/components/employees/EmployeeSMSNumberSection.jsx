@@ -2,11 +2,9 @@ import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { AlertCircle, Send, CheckCircle2, Phone } from "lucide-react";
+import { AlertCircle, CheckCircle2, Phone } from "lucide-react";
 import { toast } from "sonner";
 
 // Roles that have SMS sending capability
@@ -23,9 +21,6 @@ function formatPhone(e164) {
 
 export default function EmployeeSMSNumberSection({ employee, canEdit }) {
   const qc = useQueryClient();
-  const [testPhone, setTestPhone] = useState("");
-  const [testing, setTesting] = useState(false);
-  const [showTestInput, setShowTestInput] = useState(false);
 
   const { data: phoneNumbers = [] } = useQuery({
     queryKey: ["twilioPhoneNumbers"],
@@ -50,7 +45,7 @@ export default function EmployeeSMSNumberSection({ employee, canEdit }) {
     if (!numberId || numberId === "none") {
       // Unassign: clear the current assignment
       if (assignedNumber) {
-        await base44.functions.invoke("manageTwilioNumbers", {
+        await base44.functions.invoke("managePhoneNumbers", {
           action: "assignNumber",
           number_id: assignedNumber.id,
           employee_id: null,
@@ -64,7 +59,7 @@ export default function EmployeeSMSNumberSection({ employee, canEdit }) {
       return;
     }
 
-    await base44.functions.invoke("manageTwilioNumbers", {
+    await base44.functions.invoke("managePhoneNumbers", {
       action: "assignNumber",
       number_id: numberId,
       employee_id: employee.id,
@@ -74,28 +69,6 @@ export default function EmployeeSMSNumberSection({ employee, canEdit }) {
     qc.invalidateQueries({ queryKey: ["employees"] });
     qc.invalidateQueries({ queryKey: ["employee", employee.id] });
     toast.success("SMS number assigned");
-  }
-
-  async function handleTest() {
-    if (!testPhone.trim()) { toast.error("Enter a phone number to test"); return; }
-    if (!assignedNumber) { toast.error("No number assigned"); return; }
-    setTesting(true);
-    const resp = await base44.functions.invoke("manageTwilioNumbers", {
-      action: "sendTestSMS",
-      to_phone: testPhone.trim(),
-      from_phone: assignedNumber.phone_number,
-      from_name: employee.preferred_name || employee.name,
-    });
-    setTesting(false);
-    if (resp.data?.ok) {
-      if (resp.data?.simulated) {
-        toast.info("Simulated — Twilio credentials not yet configured");
-      } else {
-        toast.success("Test SMS sent!");
-      }
-    } else {
-      toast.error("Failed: " + (resp.data?.error || "Unknown error"));
-    }
   }
 
   return (
@@ -156,33 +129,6 @@ export default function EmployeeSMSNumberSection({ employee, canEdit }) {
             </div>
           )}
 
-          {/* Test SMS */}
-          {assignedNumber && (
-            <div>
-              {showTestInput ? (
-                <div className="flex gap-2">
-                  <Input
-                    value={testPhone}
-                    onChange={e => setTestPhone(e.target.value)}
-                    placeholder="Send test to: +1..."
-                    className="h-8 text-sm"
-                  />
-                  <Button size="sm" onClick={handleTest} disabled={testing} className="gap-1.5 shrink-0">
-                    <Send className="w-3 h-3" />
-                    {testing ? "Sending…" : "Send"}
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setShowTestInput(false)}>Cancel</Button>
-                </div>
-              ) : (
-                <button
-                  onClick={() => setShowTestInput(true)}
-                  className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2"
-                >
-                  Send a test SMS to verify this number
-                </button>
-              )}
-            </div>
-          )}
         </div>
       ) : (
         /* Read-only view */
