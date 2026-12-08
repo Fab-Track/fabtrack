@@ -358,8 +358,12 @@ async function handleCallAnswered({ payload }) {
       await telnyx("POST", `/calls/${payload.call_control_id}/actions/record_start`,
         { format: "mp3", channels: "dual" });
     }
-    await telnyx("POST", `/calls/${state.legA_call_control_id}/actions/bridge`,
+    const bridgeResp = await telnyx("POST", `/calls/${state.legA_call_control_id}/actions/bridge`,
       { call_control_id: payload.call_control_id });
+    if (!bridgeResp.ok) {                     // employee leg gone -> don't connect to silence
+      await telnyx("POST", `/calls/${payload.call_control_id}/actions/hangup`, {});
+      return;
+    }
     await updateCallLogByControlId(state.legA_call_control_id,
       { status: "answered", answered_at: new Date().toISOString() });
     return;
@@ -387,9 +391,13 @@ async function handleGatherEnded({ payload }) {
   }
   const legBState = b64Encode(JSON.stringify({ ...state, purpose: "click_to_call_legB",
     legA_call_control_id: payload.call_control_id }));
-  await telnyx("POST", "/calls", {
+  const resp = await telnyx("POST", "/calls", {
     connection_id: payload.connection_id,
     to: state.to_customer_e164, from: state.business_number, client_state: legBState });
+  const legB = resp.body?.data;
+  if (legB?.call_control_id) {
+    await updateCallLogByControlId(payload.call_control_id, { peer_call_control_id: legB.call_control_id });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -398,6 +406,21 @@ async function handleGatherEnded({ payload }) {
 async function handleCallHangup({ payload }) {
   const state = decodeClientState(payload.client_state);
   const ccid = payload.call_control_id;
+
+  // Orphaned-leg teardown: if one click-to-call leg drops before the two bridge, tear down the
+  // peer so it doesn't keep ringing or connect to silence. Only before answered_at — once
+  // bridged, Telnyx handles both legs.
+  if (state?.purpose === "click_to_call_legA") {
+    const log = await findCallLogByControlId(ccid);
+    if (log && !log.answered_at && log.peer_call_control_id) {
+      await telnyx("POST", `/calls/${log.peer_call_control_id}/actions/hangup`, {}).catch(() => {});
+    }
+  } else if (state?.purpose === "click_to_call_legB") {
+    const log = await findCallLogByControlId(state.legA_call_control_id);
+    if (log && !log.answered_at) {
+      await telnyx("POST", `/calls/${state.legA_call_control_id}/actions/hangup`, {}).catch(() => {});
+    }
+  }
 
   // A forward leg dropped before bridging -> end the inbound leg (its hangup does the text-back).
   if (state?.purpose === "inbound_forward_legB" && state.inbound_leg) {

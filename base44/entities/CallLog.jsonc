@@ -51,6 +51,10 @@
       "type": "string",
       "description": "Telnyx call_session_id"
     },
+    "peer_call_control_id": {
+      "type": "string",
+      "description": "The other leg of a click-to-call (Leg B) so it can be torn down if this leg hangs up before the bridge (nullable)"
+    },
     "status": {
       "type": "string",
       "enum": [
