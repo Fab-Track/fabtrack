@@ -63,11 +63,19 @@ export async function rebuildPhoneIndex(base44, customerId) {
     });
   };
 
-  addRow(customer.phone_e164, 'primary', null, null);
+  // Defensive: fall back to normalizing `phone` when `phone_e164` is missing, so a
+  // number is never dropped from the index because the UI didn't normalize it.
+  const e164Of = (phoneE164, phone) => {
+    const direct = typeof phoneE164 === 'string' ? phoneE164.trim() : '';
+    if (direct) return direct;
+    return normalizePhone(phone).value;
+  };
+
+  addRow(e164Of(customer.phone_e164, customer.phone), 'primary', null, null);
 
   (customer.contacts || []).forEach((contact) => {
     if (!contact) return;
-    addRow(contact.phone_e164, 'contact', contact.id || null, contact.name || null);
+    addRow(e164Of(contact.phone_e164, contact.phone), 'contact', contact.id || null, contact.name || null);
   });
 
   if (rows.length > 0) {

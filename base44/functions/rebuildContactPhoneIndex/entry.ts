@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+import { normalizePhone } from '../../shared/phoneIndex.ts';
 
 const CUSTOMER_PAGE_SIZE = 500;
 const INDEX_PAGE_SIZE = 500;
@@ -67,6 +68,13 @@ export default async function (req) {
       }
     };
 
+    // Defensive: normalize `phone` on the fly when `phone_e164` is missing.
+    const e164Of = (phoneE164, phone) => {
+      const direct = typeof phoneE164 === 'string' ? phoneE164.trim() : '';
+      if (direct) return direct;
+      return normalizePhone(phone).value;
+    };
+
     const addRow = (customer, phoneE164, kind, contactId, contactName) => {
       const phone = typeof phoneE164 === 'string' ? phoneE164.trim() : '';
       if (!phone) return;
@@ -95,12 +103,12 @@ export default async function (req) {
         customersScanned += 1;
         if (!customer.organization_id) continue;
 
-        addRow(customer, customer.phone_e164, 'primary', null, null);
+        addRow(customer, e164Of(customer.phone_e164, customer.phone), 'primary', null, null);
 
         const contacts = Array.isArray(customer.contacts) ? customer.contacts : [];
         contacts.forEach((contact) => {
           if (!contact) return;
-          addRow(customer, contact.phone_e164, 'contact', contact.id, contact.name);
+          addRow(customer, e164Of(contact.phone_e164, contact.phone), 'contact', contact.id, contact.name);
         });
       }
 

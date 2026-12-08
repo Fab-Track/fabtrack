@@ -8,6 +8,13 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { Pencil, Phone, Mail, User, Plus, Trash2, Briefcase } from "lucide-react";
 import { formatPhoneDisplay } from "@/lib/phoneFormat";
+import { toE164 } from "@/lib/smsConsent";
+
+// Keep phone_e164 in step with phone so the number reaches ContactPhoneIndex.
+function withE164(contact) {
+  const e164 = toE164(contact.phone);
+  return e164 ? { ...contact, phone_e164: e164 } : contact;
+}
 
 export default function CustomerContactsDirectory({ customer, onUpdated }) {
   const queryClient = useQueryClient();
@@ -38,6 +45,7 @@ export default function CustomerContactsDirectory({ customer, onUpdated }) {
       id: editId || crypto.randomUUID(),
       name: form.name.trim(),
       phone: form.phone || "",
+      phone_e164: toE164(form.phone) || null,
       email: form.email || "",
       role: form.role || "",
       created_at: editId
@@ -49,6 +57,8 @@ export default function CustomerContactsDirectory({ customer, onUpdated }) {
     } else {
       updatedContacts = [...contacts, entry];
     }
+    // Normalize every contact on save, not just the one edited.
+    updatedContacts = updatedContacts.map(withE164);
     await base44.entities.Customer.update(customer.id, { contacts: updatedContacts });
     queryClient.invalidateQueries({ queryKey: ["customers"] });
     onUpdated({ ...customer, contacts: updatedContacts });
