@@ -6,7 +6,7 @@ import {
   LayoutDashboard, Kanban, Wrench, Clock,
   FileText, CalendarDays, Calendar, Users, 
   Trophy, ChevronLeft, ChevronRight, ChevronDown,
-  FileSpreadsheet, BookOpen, Building2, Settings, Menu, X, BarChart2, MessageCircle, MessagesSquare, LogOut, Bug, Shield, CreditCard, Sparkles, User
+  FileSpreadsheet, BookOpen, Building2, Settings, Menu, X, BarChart2, MessageCircle, MessagesSquare, LogOut, Bug, Shield, CreditCard, Sparkles, User, PhoneCall
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
@@ -30,6 +30,7 @@ const ALL_ITEMS = {
   estimates:      { label: "Estimates",        icon: FileSpreadsheet, path: "/estimates" },
   catalog:        { label: "Catalog",          icon: BookOpen,        path: "/catalog" },
   conversations:  { label: "Conversations",    icon: MessagesSquare,  path: "/conversations" },
+  callLogs:       { label: "Call Logs",        icon: PhoneCall,       path: "/call-logs" },
   documents:      { label: "Documents",        icon: FileText,        path: "/documents" },
   reports:        { label: "Reports",          icon: BarChart2,       path: "/reports" },
   calendar:       { label: "Calendar",         icon: Calendar,        path: "/calendar" },
@@ -50,7 +51,7 @@ const ALL_ITEMS = {
 const ROLE_NAV = {
   admin: [
     { group: "OVERVIEW",    items: ["dashboard", "assistant", "messages"] },
-    { group: "SALES",       items: ["jobBoard", "customers", "estimates", "catalog", "conversations", "documents"] },
+    { group: "SALES",       items: ["jobBoard", "customers", "estimates", "catalog", "conversations", "callLogs", "documents"] },
     { group: "OPERATIONS",  items: ["calendar", "reports", "schedule", "workCenters"] },
     { group: "SHOP",        items: ["shopFloor", "craftsmanScore", "employees"] },
     { group: "PAYROLL",     items: ["payroll"] },
@@ -58,7 +59,7 @@ const ROLE_NAV = {
   ],
   owner: [
     { group: "OVERVIEW",    items: ["dashboard", "assistant", "messages"] },
-    { group: "SALES",       items: ["jobBoard", "customers", "estimates", "catalog", "conversations", "documents"] },
+    { group: "SALES",       items: ["jobBoard", "customers", "estimates", "catalog", "conversations", "callLogs", "documents"] },
     { group: "OPERATIONS",  items: ["calendar", "reports", "schedule", "workCenters"] },
     { group: "SHOP",        items: ["shopFloor", "craftsmanScore", "employees"] },
     { group: "PAYROLL",     items: ["payroll"] },
@@ -75,7 +76,7 @@ const ROLE_NAV = {
   ],
   estimator: [
     { group: "OVERVIEW",    items: ["dashboard", "assistant", "messages"] },
-    { group: "SALES",       items: ["jobBoard", "customers", "estimates", "catalog", "conversations", "documents"] },
+    { group: "SALES",       items: ["jobBoard", "customers", "estimates", "catalog", "conversations", "callLogs", "documents"] },
     { group: "OPERATIONS",  items: ["calendar", "reports"] },
     { group: "TIME",        items: ["myTimesheet"] },
     { group: "ACCOUNT",     items: ["settings"] },
@@ -131,7 +132,7 @@ const ROLE_NAV = {
   // fallback for any unrecognized role — same as admin
   user: [
     { group: "OVERVIEW",    items: ["dashboard", "assistant", "messages"] },
-    { group: "SALES",       items: ["jobBoard", "customers", "estimates", "catalog", "conversations", "documents"] },
+    { group: "SALES",       items: ["jobBoard", "customers", "estimates", "catalog", "conversations", "callLogs", "documents"] },
     { group: "OPERATIONS",  items: ["calendar", "reports", "schedule", "workCenters"] },
     { group: "SHOP",        items: ["shopFloor", "craftsmanScore", "employees"] },
     { group: "PAYROLL",     items: ["payroll"] },

@@ -108,6 +108,7 @@ const ResetPassword    = lazyRetry(() => import('@/pages/ResetPassword'), 'Reset
 const ShopLogPublicForm = lazyRetry(() => import('@/pages/ShopLogPublicForm'), 'ShopLogPublicForm');
 const OAuthConsent      = lazyRetry(() => import('@/pages/OAuthConsent'), 'OAuthConsent');
 const Account          = lazyRetry(() => import('@/pages/Account'), 'Account');
+const CallLogs         = lazyRetry(() => import('@/pages/CallLogs'), 'CallLogs');
 
 // Minimal fallback shown while a lazy chunk loads
 function PageLoader() {
@@ -302,6 +303,7 @@ const AuthenticatedApp = () => {
           <Route path="/messages" element={<Messages />} />
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/conversations" element={<Conversations />} />
+          <Route path="/call-logs" element={<CallLogs />} />
           <Route path="/assistant" element={<Assistant />} />
           <Route path="/customers" element={<Customers />} />
           <Route path="/catalog" element={<Catalog />} />

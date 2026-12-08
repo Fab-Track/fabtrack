@@ -19,6 +19,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import NewCustomerDialog from "@/components/customers/NewCustomerDialog";
 import CustomerCommTab from "@/components/comms/CustomerCommTab";
+import CallButton from "@/components/calls/CallButton";
+import CallLogList from "@/components/calls/CallLogList";
 import MessageComposerModal from "@/components/comms/MessageComposerModal";
 import CustomerTransactionsTab from "@/components/customers/CustomerTransactionsTab";
 import { Link } from "react-router-dom";
@@ -228,6 +230,7 @@ function CustomerDetail({ customer, allJobs, allInvoices, onBack, onUpdated }) {
 
           {/* Action cluster — mirrors job header */}
           <div className="flex items-center gap-2 shrink-0">
+            <CallButton customer={customer} />
             <Button size="sm" onClick={() => setComposerOpen(true)} className="gap-1.5">
               <Send className="w-3.5 h-3.5" /> Send Message
             </Button>
@@ -459,6 +462,12 @@ function CustomerDetail({ customer, allJobs, allInvoices, onBack, onUpdated }) {
         >
           Communications
         </button>
+        <button
+          onClick={() => setActiveTab("calls")}
+          className={`text-sm font-medium px-3 py-1.5 rounded-md transition-colors ${activeTab === "calls" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+        >
+          Call Logs
+        </button>
       </div>
 
       {activeTab === "overview" && (
@@ -542,6 +551,14 @@ function CustomerDetail({ customer, allJobs, allInvoices, onBack, onUpdated }) {
         <Card>
           <CardContent className="p-0">
             <CustomerCommTab customer={customer} />
+          </CardContent>
+        </Card>
+      )}
+
+      {activeTab === "calls" && (
+        <Card>
+          <CardContent className="p-0">
+            <CallLogList customerId={customer.id} />
           </CardContent>
         </Card>
       )}

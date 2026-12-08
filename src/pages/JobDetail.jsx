@@ -25,6 +25,8 @@ import JobHistoryTab from "@/components/jobs/JobHistoryTab";
 import ProjectDetailsTab from "@/components/jobs/ProjectDetailsTab";
 import JobMessagesTab from "@/components/jobs/JobMessagesTab";
 import JobCommunicationsTab from "@/components/jobs/JobCommunicationsTab";
+import CallButton from "@/components/calls/CallButton";
+import CallLogList from "@/components/calls/CallLogList";
 import JobEventsList from "@/components/events/JobEventsList";
 import QueuedMessageBanner from "@/components/comms/QueuedMessageBanner";
 import MessageComposerModal from "@/components/comms/MessageComposerModal";
@@ -104,7 +106,7 @@ export default function JobDetail() {
   // Fabricator / Design Specialist see only these tabs in this order
   const SHOP_TABS = ["overview", "schedule", "project-details", "attachments", "messages", "shop-log", "appointments"];
   // All other roles see all tabs in this order
-  const ALL_TABS = ["overview", "schedule", "project-details", "attachments", "messages", "shop-log", "appointments", "documents", "communications", "history"];
+  const ALL_TABS = ["overview", "schedule", "project-details", "attachments", "messages", "shop-log", "appointments", "documents", "communications", "calls", "history"];
 
   const visibleTabs = isShopRole ? SHOP_TABS : ALL_TABS;
 
@@ -146,6 +148,14 @@ export default function JobDetail() {
               <Button size="sm" variant="outline" onClick={() => navigate(`/jobs/${jobId}/edit`)} className="gap-1.5 shrink-0">
                 <Pencil className="w-3.5 h-3.5" /> Edit Details
               </Button>
+            )}
+            {!isFabricator && !isAccountant && (
+              <CallButton
+                customerId={job.customer_id}
+                customerName={job.customer_name}
+                jobId={job.id}
+                className="shrink-0"
+              />
             )}
             {!isFabricator && !isAccountant && (
               <Button size="sm" onClick={() => setComposerOpen(true)} className="gap-1.5 shrink-0">
@@ -206,6 +216,7 @@ export default function JobDetail() {
             <TabsTrigger value="appointments" className="shrink-0">Appointments</TabsTrigger>
           )}
           {visibleTabs.includes("communications") && <TabsTrigger value="communications" className="shrink-0">Comms</TabsTrigger>}
+          {visibleTabs.includes("calls") && <TabsTrigger value="calls" className="shrink-0">Call Logs</TabsTrigger>}
           {visibleTabs.includes("history") && (
             <TabsTrigger value="history" className="shrink-0">
               History
@@ -225,6 +236,11 @@ export default function JobDetail() {
         <TabsContent value="documents"><JobDocumentsTab job={job} /></TabsContent>
         <TabsContent value="appointments"><JobEventsList job={job} /></TabsContent>
         <TabsContent value="communications"><JobCommunicationsTab job={job} /></TabsContent>
+        <TabsContent value="calls">
+          <div className="bg-card border rounded-xl overflow-hidden">
+            <CallLogList jobId={job.id} />
+          </div>
+        </TabsContent>
         <TabsContent value="history"><JobHistoryTab job={job} /></TabsContent>
       </Tabs>
 

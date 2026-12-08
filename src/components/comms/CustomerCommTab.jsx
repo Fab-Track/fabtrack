@@ -10,7 +10,7 @@ import CommHistoryList from "./CommHistoryList";
 import MessageComposerModal from "./MessageComposerModal";
 
 // ── Summary header ────────────────────────────────────────────────────────────
-function CommSummaryHeader({ messages, onCompose }) {
+function CommSummaryHeader({ messages, onCompose, callButton = null }) {
   const sent = messages.filter(m => m.direction !== "inbound");
   const inbound = messages.filter(m => m.direction === "inbound");
 
@@ -66,9 +66,12 @@ function CommSummaryHeader({ messages, onCompose }) {
     <div className="px-4 pt-4 pb-3 border-b bg-muted/20">
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-sm font-semibold text-foreground">Communication Summary</h3>
-        <Button size="sm" onClick={onCompose} className="h-7 text-xs gap-1.5">
-          <Send className="w-3 h-3" /> Compose
-        </Button>
+        <div className="flex items-center gap-2">
+          {callButton}
+          <Button size="sm" onClick={onCompose} className="h-7 text-xs gap-1.5">
+            <Send className="w-3 h-3" /> Compose
+          </Button>
+        </div>
       </div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="bg-card rounded-lg border px-3 py-2">
@@ -123,7 +126,7 @@ function AllChannelView({ customerId }) {
 }
 
 // ── Main Component ────────────────────────────────────────────────────────────
-export default function CustomerCommTab({ customer }) {
+export default function CustomerCommTab({ customer, callButton = null }) {
   const [activeChannel, setActiveChannel] = useState("SMS");
   const [composerOpen, setComposerOpen] = useState(false);
 
@@ -143,7 +146,7 @@ export default function CustomerCommTab({ customer }) {
   return (
     <div className="flex flex-col min-h-[500px]">
       {/* Summary header */}
-      <CommSummaryHeader messages={messages} onCompose={() => setComposerOpen(true)} />
+      <CommSummaryHeader messages={messages} onCompose={() => setComposerOpen(true)} callButton={callButton} />
 
       {/* Channel tab switcher */}
       <div className="flex gap-0 border-b shrink-0">

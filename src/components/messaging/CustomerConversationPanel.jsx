@@ -1,8 +1,23 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { ArrowLeft } from "lucide-react";
 import CustomerCommTab from "@/components/comms/CustomerCommTab";
+import CallButton from "@/components/calls/CallButton";
 
-export default function CustomerConversationPanel({ customer, isMobile, onBack }) {
+// The thread's own number: the counterpart on the most recent message that has one.
+function resolveThreadPhone(conversation) {
+  const msgs = [...(conversation?.msgs || [])].sort((a, b) =>
+    ((b.sent_at || b.created_date) || "").localeCompare((a.sent_at || a.created_date) || "")
+  );
+  for (const m of msgs) {
+    const phone = m.direction === "inbound" ? m.from_phone : m.to_phone;
+    if (phone) return phone;
+  }
+  return null;
+}
+
+export default function CustomerConversationPanel({ customer, conversation = null, isMobile, onBack }) {
+  const threadPhone = useMemo(() => resolveThreadPhone(conversation), [conversation]);
+
   if (!customer) {
     return (
       <div className="flex-1 flex items-center justify-center text-muted-foreground">
@@ -27,7 +42,14 @@ export default function CustomerConversationPanel({ customer, isMobile, onBack }
       )}
 
       <div className="flex-1 overflow-hidden">
-        <CustomerCommTab customer={customer} />
+        <CustomerCommTab
+          customer={customer}
+          callButton={
+            threadPhone ? (
+              <CallButton customer={customer} conversationPhone={threadPhone} />
+            ) : null
+          }
+        />
       </div>
     </div>
   );

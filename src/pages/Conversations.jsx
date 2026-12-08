@@ -44,6 +44,7 @@ export default function Conversations() {
       `}>
         <CustomerConversationPanel
           customer={selectedConv?.customer}
+          conversation={selectedConv}
           isMobile={mobileView === "thread"}
           onBack={() => setMobileView("list")}
         />
