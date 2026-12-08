@@ -11,6 +11,7 @@ import { Check, ChevronRight, User, CalendarDays, Plus, ListTodo, Pencil } from 
 import { format, parseISO } from "date-fns";
 import NewTaskDialog from "./NewTaskDialog";
 import TaskEditDialog from "./TaskEditDialog";
+import { useCurrentEmployee } from "@/hooks/useCurrentEmployee";
 
 /**
  * Dashboard-wide To-Do list, sourced from To-Do notes across all jobs.
@@ -18,6 +19,7 @@ import TaskEditDialog from "./TaskEditDialog";
  */
 export default function DashboardTodoList() {
   const { user } = useAuth();
+  const { data: currentEmployee } = useCurrentEmployee();
   const orgFilter = useOrgFilter();
   const qc = useQueryClient();
   const [showCompleted, setShowCompleted] = useState(false);
@@ -65,7 +67,16 @@ export default function DashboardTodoList() {
   const allTodos = [...jobTodos, ...generalTasks];
 
   let filtered = allTodos.filter(t => showCompleted || !t.is_completed);
-  if (onlyMine) filtered = filtered.filter(t => t.assignee_id === user?.id);
+  if (onlyMine) {
+    // Assignees are stored as Employee ids. Match the linked Employee, the User id,
+    // or the same person's name when their login isn't linked to an Employee record.
+    const myName = (currentEmployee?.name || user?.full_name || "").trim().toLowerCase();
+    filtered = filtered.filter(t =>
+      (currentEmployee?.id && t.assignee_id === currentEmployee.id) ||
+      t.assignee_id === user?.id ||
+      (myName && (t.assignee_name || "").trim().toLowerCase() === myName)
+    );
+  }
   filtered.sort((a, b) => {
     const aDate = a.created_at || a.created_date || "";
     const bDate = b.created_at || b.created_date || "";
