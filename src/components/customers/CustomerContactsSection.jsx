@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Pencil, Phone, Mail, User, Loader2, Check } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { Pencil, Phone, Mail, User, Loader2, Check, ExternalLink } from "lucide-react";
 import { useAutosave } from "@/hooks/useAutosave";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { formatPhoneDisplay } from "@/lib/phoneFormat";
@@ -72,6 +73,8 @@ export default function CustomerContactsSection({ customer, onUpdated }) {
     billing_contact_email: customer.billing_contact_email || "",
     billing_contact_phone: customer.billing_contact_phone || "",
     billing_same_as_job: customer.billing_same_as_job !== false, // default true
+    billing_instructions: customer.billing_instructions || "",
+    billing_portal_url: customer.billing_portal_url || "",
   });
 
   const updateJobForm = (updater) => { setJobDirty(true); setJobForm(updater); };
@@ -151,6 +154,8 @@ export default function CustomerContactsSection({ customer, onUpdated }) {
                     billing_contact_email: customer.billing_contact_email || "",
                     billing_contact_phone: customer.billing_contact_phone || "",
                     billing_same_as_job: customer.billing_same_as_job !== false,
+                    billing_instructions: customer.billing_instructions || "",
+                    billing_portal_url: customer.billing_portal_url || "",
                   });
                   setBillingSheetOpen(true);
                 }}
@@ -189,6 +194,24 @@ export default function CustomerContactsSection({ customer, onUpdated }) {
               ) : (
                 <p className="text-xs text-muted-foreground italic">No billing contact on file</p>
               )
+            )}
+
+            {(customer.billing_instructions || customer.billing_portal_url) && (
+              <div className="mt-2.5 pt-2.5 border-t border-border/60 space-y-1">
+                {customer.billing_instructions && (
+                  <p className="text-xs text-muted-foreground whitespace-pre-wrap">{customer.billing_instructions}</p>
+                )}
+                {customer.billing_portal_url && (
+                  <a
+                    href={/^https?:\/\//i.test(customer.billing_portal_url) ? customer.billing_portal_url : `https://${customer.billing_portal_url}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                  >
+                    <ExternalLink className="w-3 h-3" /> Billing Portal
+                  </a>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -267,6 +290,24 @@ export default function CustomerContactsSection({ customer, onUpdated }) {
                 </div>
               </>
             )}
+
+            <div className="pt-2 border-t border-border">
+              <Label className="text-xs">Billing Instructions</Label>
+              <Textarea
+                value={billingForm.billing_instructions}
+                onChange={e => updateBillingForm(p => ({ ...p, billing_instructions: e.target.value }))}
+                placeholder="How to bill this customer — e.g. submit invoices to their AP portal, required PO number, email address for invoices…"
+                className="mt-1 min-h-[90px] text-sm"
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Billing Portal Link</Label>
+              <Input
+                value={billingForm.billing_portal_url}
+                onChange={e => updateBillingForm(p => ({ ...p, billing_portal_url: e.target.value }))}
+                placeholder="https://portal.example.com/pay (if billed through a portal)"
+              />
+            </div>
 
             <div className="flex items-center justify-between pt-2">
               <Button variant="outline" onClick={() => setBillingSheetOpen(false)}>Close</Button>

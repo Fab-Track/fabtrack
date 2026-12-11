@@ -233,6 +233,14 @@
       "default": false,
       "description": "Legacy flag \u2014 hidden from UI."
     },
+    "billing_instructions": {
+      "type": "string",
+      "description": "How to bill this customer (e.g. submit invoices to their AP portal, required PO number, special terms)"
+    },
+    "billing_portal_url": {
+      "type": "string",
+      "description": "Link to the customer's billing/payment portal, used when they are billed through a portal"
+    },
     "payment_terms": {
       "type": "string",
       "enum": [
