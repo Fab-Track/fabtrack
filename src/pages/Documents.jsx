@@ -9,6 +9,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { format, parseISO, isValid } from "date-fns";
 import { Link } from "react-router-dom";
 import { Search, FileText, Receipt, FileDiff, ExternalLink } from "lucide-react";
+import DocumentsDateControls, { filterByDateRange, sortByDate } from "@/components/documents/DocumentsDateControls";
+
+const EST_DATE_FIELDS = ["approved_date", "created_date"];
+const INV_DATE_FIELDS = ["issued_date"];
+const CO_DATE_FIELDS = ["created_date"];
 
 function fmt(val) {
   if (!val) return "—";
@@ -63,6 +68,8 @@ function exportCsv(rows, filename) {
 function EstimatesTab() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
+  const [sortDir, setSortDir] = useState("desc");
+  const [range, setRange] = useState("all");
 
   const orgFilter = useOrgFilter();
 
@@ -71,12 +78,15 @@ function EstimatesTab() {
     queryFn: () => base44.entities.Estimate.filter(orgFilter, "-created_date", 500),
   });
 
-  const filtered = useMemo(() => estimates.filter(e => {
-    const matchStatus = statusFilter === "All" || e.status === statusFilter;
-    const q = search.toLowerCase();
-    const matchSearch = !q || e.job_number?.toLowerCase().includes(q) || e.job_id?.toLowerCase().includes(q);
-    return matchStatus && matchSearch;
-  }), [estimates, search, statusFilter]);
+  const filtered = useMemo(() => {
+    const rows = estimates.filter(e => {
+      const matchStatus = statusFilter === "All" || e.status === statusFilter;
+      const q = search.toLowerCase();
+      const matchSearch = !q || e.job_number?.toLowerCase().includes(q) || e.job_id?.toLowerCase().includes(q);
+      return matchStatus && matchSearch;
+    });
+    return sortByDate(filterByDateRange(rows, EST_DATE_FIELDS, range), EST_DATE_FIELDS, sortDir);
+  }, [estimates, search, statusFilter, range, sortDir]);
 
   return (
     <div>
@@ -91,6 +101,7 @@ function EstimatesTab() {
             {["All", "Draft", "Sent", "Approved", "Rejected"].map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
           </SelectContent>
         </Select>
+        <DocumentsDateControls sortDir={sortDir} onSortDirChange={setSortDir} range={range} onRangeChange={setRange} />
         <button
           className="text-xs text-muted-foreground hover:text-foreground underline"
           onClick={() => exportCsv(filtered.map(e => ({ id: e.id, job: e.job_number, date: e.approved_date || e.created_date, total: e.total, status: e.status })), "estimates.csv")}
@@ -126,6 +137,8 @@ function EstimatesTab() {
 function InvoicesTab() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
+  const [sortDir, setSortDir] = useState("desc");
+  const [range, setRange] = useState("all");
 
   const orgFilter = useOrgFilter();
 
@@ -134,12 +147,15 @@ function InvoicesTab() {
     queryFn: () => base44.entities.Invoice.filter(orgFilter, "-created_date", 500),
   });
 
-  const filtered = useMemo(() => invoices.filter(inv => {
-    const matchStatus = statusFilter === "All" || inv.status === statusFilter;
-    const q = search.toLowerCase();
-    const matchSearch = !q || inv.job_number?.toLowerCase().includes(q) || inv.customer_name?.toLowerCase().includes(q);
-    return matchStatus && matchSearch;
-  }), [invoices, search, statusFilter]);
+  const filtered = useMemo(() => {
+    const rows = invoices.filter(inv => {
+      const matchStatus = statusFilter === "All" || inv.status === statusFilter;
+      const q = search.toLowerCase();
+      const matchSearch = !q || inv.job_number?.toLowerCase().includes(q) || inv.customer_name?.toLowerCase().includes(q);
+      return matchStatus && matchSearch;
+    });
+    return sortByDate(filterByDateRange(rows, INV_DATE_FIELDS, range), INV_DATE_FIELDS, sortDir);
+  }, [invoices, search, statusFilter, range, sortDir]);
 
   return (
     <div>
@@ -154,6 +170,7 @@ function InvoicesTab() {
             {["All", "Unpaid", "Partial", "Paid", "Overdue"].map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
           </SelectContent>
         </Select>
+        <DocumentsDateControls sortDir={sortDir} onSortDirChange={setSortDir} range={range} onRangeChange={setRange} />
         <button
           className="text-xs text-muted-foreground hover:text-foreground underline"
           onClick={() => exportCsv(filtered.map(inv => ({ id: inv.id, job: inv.job_number, customer: inv.customer_name, type: inv.invoice_type, date: inv.issued_date, total: inv.total, paid: inv.amount_paid, balance: inv.balance_due, status: inv.status })), "invoices.csv")}
@@ -194,6 +211,8 @@ function InvoicesTab() {
 function ChangeOrdersTab() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
+  const [sortDir, setSortDir] = useState("desc");
+  const [range, setRange] = useState("all");
 
   const orgFilter = useOrgFilter();
 
@@ -202,12 +221,15 @@ function ChangeOrdersTab() {
     queryFn: () => base44.entities.ChangeOrder.filter(orgFilter, "-created_date", 500),
   });
 
-  const filtered = useMemo(() => changeOrders.filter(co => {
-    const matchStatus = statusFilter === "All" || co.status === statusFilter;
-    const q = search.toLowerCase();
-    const matchSearch = !q || co.job_number?.toLowerCase().includes(q) || co.description?.toLowerCase().includes(q);
-    return matchStatus && matchSearch;
-  }), [changeOrders, search, statusFilter]);
+  const filtered = useMemo(() => {
+    const rows = changeOrders.filter(co => {
+      const matchStatus = statusFilter === "All" || co.status === statusFilter;
+      const q = search.toLowerCase();
+      const matchSearch = !q || co.job_number?.toLowerCase().includes(q) || co.description?.toLowerCase().includes(q);
+      return matchStatus && matchSearch;
+    });
+    return sortByDate(filterByDateRange(rows, CO_DATE_FIELDS, range), CO_DATE_FIELDS, sortDir);
+  }, [changeOrders, search, statusFilter, range, sortDir]);
 
   return (
     <div>
@@ -222,6 +244,7 @@ function ChangeOrdersTab() {
             {["All", "Draft", "Sent", "Approved", "Rejected"].map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
           </SelectContent>
         </Select>
+        <DocumentsDateControls sortDir={sortDir} onSortDirChange={setSortDir} range={range} onRangeChange={setRange} />
         <button
           className="text-xs text-muted-foreground hover:text-foreground underline"
           onClick={() => exportCsv(filtered.map(co => ({ id: co.id, job: co.job_number, description: co.description, impact: co.cost_impact, status: co.status })), "change-orders.csv")}
