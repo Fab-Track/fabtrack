@@ -706,6 +706,9 @@ export default function Customers() {
           <p className="text-sm text-muted-foreground">{customers.length} contacts</p>
         </div>
         <div className="flex items-center gap-2">
+          <Button size="sm" onClick={() => setDialogOpen(true)}>
+            <Plus className="w-4 h-4 mr-1.5" /><span className="hidden sm:inline">New Customer</span><span className="sm:hidden">New</span>
+          </Button>
           <Button size="sm" variant="outline" onClick={() => { setEditModeOpen(true); setSelectedIds(new Set()); }}>
             <Edit2 className="w-4 h-4 mr-1.5" /><span className="hidden sm:inline">Edit Customers</span><span className="sm:hidden">Edit</span>
           </Button>
