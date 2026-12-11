@@ -268,8 +268,9 @@ export default function NewCustomerDialog({ open, onClose, onCreated, title = "N
               <div className="flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs font-semibold text-amber-900">Possible existing customer</p>
+                  <p className="text-sm font-semibold text-amber-900">This customer already exists</p>
                   <p className="text-sm font-medium text-amber-900">{duplicateMatch.customer.name}</p>
+                  <p className="text-xs text-amber-700">They're already in your customer list. Open their profile instead of creating a duplicate.</p>
                   <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
                     {duplicateMatch.customer.phone && (
                       <span className="text-xs text-amber-700">{duplicateMatch.customer.phone}</span>
@@ -285,7 +286,7 @@ export default function NewCustomerDialog({ open, onClose, onCreated, title = "N
               </div>
               <div className="flex gap-2 pl-6">
                 <Button type="button" size="sm" onClick={handleUseExisting}>
-                  Use this customer
+                  View Existing Customer Profile
                 </Button>
                 <Button
                   type="button"
@@ -293,7 +294,7 @@ export default function NewCustomerDialog({ open, onClose, onCreated, title = "N
                   variant="outline"
                   onClick={() => setDismissedKey(`${fullName}|${form.phone}|${form.email}`)}
                 >
-                  Create new anyway
+                  Create New Anyway
                 </Button>
               </div>
             </div>
