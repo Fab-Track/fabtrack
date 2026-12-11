@@ -36,6 +36,7 @@ import CustomerContactsSection from "@/components/customers/CustomerContactsSect
 import CustomerContactsDirectory from "@/components/customers/CustomerContactsDirectory";
 import CustomerLocationsDirectory from "@/components/customers/CustomerLocationsDirectory";
 import CustomerAccountBilling from "@/components/customers/CustomerAccountBilling";
+import CustomerNotesCard from "@/components/customers/CustomerNotesCard";
 import CoiBadge, { isCoiExpiringSoon } from "@/components/customers/CoiBadge";
 import { useOrgFilter, useWriteOrgId } from "@/lib/orgContext";
 import { PhoneInput } from "@/components/ui/PhoneInput";
@@ -304,6 +305,11 @@ function CustomerDetail({ customer, allJobs, allInvoices, onBack, onUpdated }) {
         <CustomerAccountBilling customer={customer} onUpdated={onUpdated} />
       </div>
 
+      {/* Notes */}
+      <div className="mb-5">
+        <CustomerNotesCard key={customer.id} customer={customer} onUpdated={onUpdated} />
+      </div>
+
       {/* Edit slide-out panel */}
       <Sheet open={editSheetOpen} onOpenChange={setEditSheetOpen}>
         <SheetContent side="right" className="w-full sm:max-w-sm">
@@ -560,13 +566,6 @@ function CustomerDetail({ customer, allJobs, allInvoices, onBack, onUpdated }) {
           <CardContent className="p-0">
             <CallLogList customerId={customer.id} />
           </CardContent>
-        </Card>
-      )}
-
-      {customer.notes && activeTab !== "communications" && (
-        <Card className="mt-4">
-          <CardHeader className="pb-2"><CardTitle className="text-sm">Notes</CardTitle></CardHeader>
-          <CardContent><p className="text-sm text-muted-foreground whitespace-pre-wrap">{customer.notes}</p></CardContent>
         </Card>
       )}
 
