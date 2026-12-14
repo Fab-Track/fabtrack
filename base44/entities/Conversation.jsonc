@@ -29,6 +29,11 @@
     "last_message_preview": {
       "type": "string"
     },
+    "last_activity_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Most recent activity of any type on this customer's timeline (SMS, email or call)"
+    },
     "unread_count": {
       "type": "number",
       "default": 0

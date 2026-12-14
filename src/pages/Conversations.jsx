@@ -1,4 +1,8 @@
 import React, { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { base44 } from "@/api/base44Client";
+import { RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 import CustomerConversationList from "@/components/messaging/CustomerConversationList";
 import CustomerConversationPanel from "@/components/messaging/CustomerConversationPanel";
 import { useAuth } from "@/lib/AuthContext";
@@ -6,14 +10,37 @@ import { useAssignedSmsNumber } from "@/lib/useAssignedSmsNumber";
 
 export default function Conversations() {
   const { user } = useAuth();
+  const qc = useQueryClient();
   const { myAssignedNumber } = useAssignedSmsNumber(user?.email, true);
   const [selectedConv, setSelectedConv] = useState(null);
   const [mobileView, setMobileView] = useState("list"); // "list" | "thread"
+  const [syncing, setSyncing] = useState(false);
 
   const handleSelect = (conv) => {
     setSelectedConv(conv);
     setMobileView("thread");
   };
+
+  // Manual force-sync. New mail also arrives on its own via the scheduled
+  // "Email Inbox Auto-Sync" workflow — both run the same ingestion.
+  async function handleSyncEmail() {
+    setSyncing(true);
+    try {
+      const resp = await base44.functions.invoke("syncConversationEmails", {});
+      if (resp.data?.ok) {
+        const n = resp.data.synced || 0;
+        toast.success(n > 0 ? `Synced ${n} new email${n === 1 ? "" : "s"}` : "No new email");
+        qc.invalidateQueries({ queryKey: ["commMessages"] });
+        qc.invalidateQueries({ queryKey: ["commMessages-all"] });
+      } else {
+        toast.error(resp.data?.error || "Sync failed");
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.error || err.message || "Sync failed");
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   return (
     <div className="h-[calc(100vh-56px)] md:h-screen flex overflow-hidden">
@@ -24,7 +51,17 @@ export default function Conversations() {
         border-r bg-card overflow-hidden
       `}>
         <div className="px-4 pt-4 pb-2 border-b shrink-0">
-          <h2 className="font-semibold text-sm text-foreground">Conversations</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="font-semibold text-sm text-foreground">Conversations</h2>
+            <button
+              onClick={handleSyncEmail}
+              disabled={syncing}
+              title="Force email sync"
+              className="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
+            </button>
+          </div>
           <p className="text-xs text-muted-foreground mt-0.5">External customer SMS & email threads</p>
         </div>
         <div className="flex-1 overflow-hidden flex flex-col min-h-0">

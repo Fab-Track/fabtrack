@@ -214,6 +214,9 @@ export default function MessageComposerModal({ open, onClose, job, customer, pre
           customer_id: customer?.id || null,
           customer_name: cust?.name || null,
           channel,
+          // Email records are created here, so the direction must be set explicitly —
+          // the summary cards and thread view rely on it.
+          direction: "outbound",
           status: saveAs === "draft" ? "draft" : "queued",
           to_name: toName,
           to_phone: toPhone,

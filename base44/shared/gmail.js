@@ -45,7 +45,7 @@ function base64UrlEncode(str) {
 }
 
 // Build a raw RFC 2822 email message
-export function buildRawEmail({ fromName, fromEmail, toEmail, subject, body, replyTo }) {
+export function buildRawEmail({ fromName, fromEmail, toEmail, subject, body, replyTo, inReplyTo, references }) {
   const lines = [
     `From: ${fromName ? `"${fromName}" <${fromEmail}>` : fromEmail}`,
     `To: ${toEmail}`,
@@ -54,19 +54,27 @@ export function buildRawEmail({ fromName, fromEmail, toEmail, subject, body, rep
     "MIME-Version: 1.0",
   ];
   if (replyTo) lines.push(`Reply-To: ${replyTo}`);
+  // Threading headers so the reply lands in the same conversation on the recipient's side
+  if (inReplyTo) {
+    lines.push(`In-Reply-To: ${inReplyTo}`);
+    lines.push(`References: ${references || inReplyTo}`);
+  }
   lines.push("", body);
   return base64UrlEncode(lines.join("\r\n"));
 }
 
-// Send an email via the Gmail API
-export async function sendGmailMessage(accessToken, rawEmail) {
+// Send an email via the Gmail API.
+// Passing threadId keeps the message inside an existing Gmail thread.
+export async function sendGmailMessage(accessToken, rawEmail, threadId = null) {
+  const payload = { raw: rawEmail };
+  if (threadId) payload.threadId = threadId;
   const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
     method: "POST",
     headers: {
       "Authorization": `Bearer ${accessToken}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ raw: rawEmail }),
+    body: JSON.stringify(payload),
     signal: AbortSignal.timeout(15000),
   });
   const data = await res.json();
@@ -107,6 +115,60 @@ export async function getGmailMessage(accessToken, messageId) {
   const data = await res.json();
   if (data.error) throw new Error(`Gmail get failed: ${data.error.message || data.error}`);
   return data;
+}
+
+// Current mailbox profile — carries the latest historyId used as the incremental cursor.
+export async function getGmailProfile(accessToken) {
+  const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
+    headers: { "Authorization": `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(10000),
+  });
+  const data = await res.json();
+  if (data.error) throw new Error(`Gmail profile failed: ${data.error.message || data.error}`);
+  return data; // { emailAddress, messagesTotal, historyId }
+}
+
+// Incremental sync: only the messages added since startHistoryId.
+// Gmail expires history after about a week; `expired` tells the caller to fall back.
+export async function listGmailHistory(accessToken, startHistoryId) {
+  const ids = new Set();
+  let pageToken = null;
+  let latestHistoryId = startHistoryId;
+
+  for (let page = 0; page < 4; page++) {
+    const params = new URLSearchParams({
+      startHistoryId,
+      historyTypes: "messageAdded",
+      maxResults: "100",
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+
+    const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/history?${params}`, {
+      headers: { "Authorization": `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(10000),
+    });
+    const data = await res.json();
+
+    if (data.error) {
+      // 404 = the stored historyId is too old and Gmail no longer knows it.
+      const status = res.status || data.error.code;
+      if (status === 404 || status === 400) {
+        return { messageIds: [], historyId: null, expired: true };
+      }
+      throw new Error(`Gmail history failed: ${data.error.message || data.error}`);
+    }
+
+    for (const record of data.history || []) {
+      for (const added of record.messagesAdded || []) {
+        if (added.message?.id) ids.add(added.message.id);
+      }
+    }
+    if (data.historyId) latestHistoryId = data.historyId;
+    if (!data.nextPageToken) break;
+    pageToken = data.nextPageToken;
+  }
+
+  return { messageIds: [...ids], historyId: latestHistoryId, expired: false };
 }
 
 // Parse message headers to extract From, To, Subject, Date, Cc

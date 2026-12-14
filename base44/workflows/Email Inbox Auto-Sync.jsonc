@@ -1,0 +1,45 @@
+{
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "recurring",
+      "cron_expression": "*/5 * * * *",
+      "one_time_date": null,
+      "timezone": "America/Denver",
+      "interval_value": null,
+      "interval_unit": null,
+      "interval_anchor": null,
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "email_inbox_auto_sync",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "sync_email_inboxes": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "syncEmailInboxes",
+            "args": {}
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Pull new email",
+            "description": "Incremental Gmail sync into Conversations"
+          }
+        }
+      }
+    ]
+  },
+  "name": "Email Inbox Auto-Sync",
+  "description": "Every 5 minutes, incrementally syncs every connected conversation inbox (shared and personal) so new email appears in Conversations without pressing Refresh."
+}
