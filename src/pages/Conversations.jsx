@@ -62,7 +62,7 @@ export default function Conversations() {
               <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
             </button>
           </div>
-          <p className="text-xs text-muted-foreground mt-0.5">External customer SMS & email threads</p>
+          <p className="text-xs text-muted-foreground mt-0.5">External customer calls, texts & email</p>
         </div>
         <div className="flex-1 overflow-hidden flex flex-col min-h-0">
           <CustomerConversationList

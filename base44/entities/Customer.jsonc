@@ -306,6 +306,11 @@
         "Preferred"
       ],
       "description": "Pricing tier for this customer (Standard / Builder / Designer / Preferred)"
+    },
+    "is_starred": {
+      "type": "boolean",
+      "default": false,
+      "description": "Shop-wide star on this customer's conversation row in the unified Conversations timeline. Every org user sees the same stars."
     }
   },
   "required": [

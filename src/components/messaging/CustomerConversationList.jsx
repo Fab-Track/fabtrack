@@ -1,16 +1,30 @@
-import React, { useState, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import React, { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
-import { MessageSquare, Mail, Search, Circle } from "lucide-react";
+import { MessageSquare, Mail, Phone, Search, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatDistanceToNowStrict, parseISO, isValid, subHours } from "date-fns";
+import { formatDistanceToNowStrict, parseISO, isValid } from "date-fns";
+import { formatPhoneDisplay } from "@/lib/phoneFormat";
+import { toast } from "sonner";
+import { mergeTimeline, countUnread, callPreview } from "@/lib/conversationActivity";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
 
 const FILTERS = [
   { id: "all", label: "All" },
+  { id: "calls", label: "Calls" },
   { id: "SMS", label: "SMS" },
   { id: "Email", label: "Email" },
   { id: "unread", label: "Unread" },
   { id: "awaiting", label: "Awaiting Reply" },
+  { id: "starred", label: "Starred" },
+];
+
+const SORTS = [
+  { id: "recent", label: "Most recent" },
+  { id: "awaiting_oldest", label: "Oldest awaiting reply" },
+  { id: "name", label: "Name (A–Z)" },
 ];
 
 function formatTime(dateStr) {
@@ -20,54 +34,33 @@ function formatTime(dateStr) {
   return formatDistanceToNowStrict(d, { addSuffix: true });
 }
 
-// Determine if a customer conversation has unread inbound messages (no subsequent outbound reply)
-function computeUnread(msgs) {
-  const sorted = [...msgs].sort((a, b) =>
-    ((a.sent_at || a.created_date) || "").localeCompare((b.sent_at || b.created_date) || "")
-  );
-  return sorted.filter(m => {
-    if (m.direction !== "inbound") return false;
-    const inTime = parseISO(m.sent_at || m.created_date);
-    if (!isValid(inTime)) return false;
-    return !sorted.find(out =>
-      out.direction !== "inbound" &&
-      isValid(parseISO(out.sent_at || out.created_date)) &&
-      parseISO(out.sent_at || out.created_date) > inTime
-    );
-  });
-}
+function CustomerRow({ conversation, isSelected, onClick, onToggleStar }) {
+  const { customer, lastItem, unreadCount } = conversation;
+  const starred = !!customer?.is_starred;
 
-function CustomerRow({ conversation, isSelected, onClick }) {
-  const { customer, lastMsg, unreadMsgs, lastMsgTime } = conversation;
+  // Preview text = the single most recent activity of any type.
+  const preview = useMemo(() => {
+    if (!lastItem) return "";
+    if (lastItem.kind === "call") return callPreview(lastItem.raw);
+    const text = lastItem.raw.body || lastItem.raw.subject || "";
+    return `${lastItem.direction !== "inbound" ? "You: " : ""}${text}`;
+  }, [lastItem]);
 
-  const isInbound = lastMsg?.direction === "inbound";
-  const needsAttention = useMemo(() => {
-    if (!lastMsg) return false;
-    const t = parseISO(lastMsg.sent_at || lastMsg.created_date);
-    if (!isValid(t)) return false;
-    return isInbound && t > subHours(new Date(), 24);
-  }, [lastMsg, isInbound]);
-
-  const unreadCount = unreadMsgs.length;
-  const channel = lastMsg?.channel;
+  const Icon = lastItem?.kind === "call"
+    ? Phone
+    : lastItem?.raw?.channel === "Email" ? Mail : MessageSquare;
 
   return (
-    <button
+    <div
       onClick={onClick}
       className={cn(
         "w-full flex items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/60 cursor-pointer",
         isSelected && "bg-primary/10 border-r-2 border-primary"
       )}
     >
-      {/* Channel icon */}
-      <div className="shrink-0 mt-0.5 relative">
-        {channel === "Email"
-          ? <Mail className="w-3.5 h-3.5 text-muted-foreground" />
-          : <MessageSquare className="w-3.5 h-3.5 text-muted-foreground" />
-        }
-        {needsAttention && (
-          <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-green-500 border border-background" />
-        )}
+      {/* Channel icon of the most recent activity */}
+      <div className="shrink-0 mt-0.5">
+        <Icon className="w-3.5 h-3.5 text-muted-foreground" />
       </div>
 
       <div className="flex-1 min-w-0">
@@ -80,44 +73,60 @@ function CustomerRow({ conversation, isSelected, onClick }) {
             {customer?.name || "Unknown Customer"}
           </span>
           <div className="flex items-center gap-1 shrink-0">
-            {lastMsgTime && (
-              <span className="text-[10px] text-muted-foreground whitespace-nowrap">{formatTime(lastMsgTime)}</span>
+            {lastItem?.at && (
+              <span className="text-[10px] text-muted-foreground whitespace-nowrap">{formatTime(lastItem.at)}</span>
             )}
             {unreadCount > 0 && (
               <span className="bg-orange-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center">
                 {unreadCount > 9 ? "9+" : unreadCount}
               </span>
             )}
+            <button
+              onClick={(e) => { e.stopPropagation(); onToggleStar(customer); }}
+              title={starred ? "Remove star" : "Star this customer"}
+              className={cn(
+                "p-0.5 rounded transition-colors",
+                starred ? "text-amber-500" : "text-muted-foreground/40 hover:text-amber-500"
+              )}
+            >
+              <Star className={cn("w-3.5 h-3.5", starred && "fill-amber-500")} />
+            </button>
           </div>
         </div>
 
-        {/* Last message preview */}
-        {lastMsg && (
-          <p className="text-[11px] text-muted-foreground truncate mt-0.5">
-            {lastMsg.direction !== "inbound" ? "You: " : ""}{lastMsg.body}
-          </p>
+        {/* Most recent activity preview */}
+        {preview && (
+          <p className="text-[11px] text-muted-foreground truncate mt-0.5">{preview}</p>
         )}
 
         {/* Job tag */}
-        {lastMsg?.job_number && (
+        {lastItem?.raw?.job_number && (
           <span className="inline-block mt-0.5 text-[10px] px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-700 font-medium truncate max-w-full">
-            {lastMsg.job_number}
+            {lastItem.raw.job_number}
           </span>
         )}
       </div>
-    </button>
+    </div>
   );
 }
 
 export default function CustomerConversationList({ selectedCustomerId, onSelect, currentUser, myAssignedNumber }) {
+  const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("recent");
 
   const isOwner = ["admin", "owner"].includes(currentUser?.role?.toLowerCase() || "");
 
   const { data: messages = [], isLoading } = useQuery({
     queryKey: ["commMessages-all"],
     queryFn: () => base44.entities.CommMessage.list("-created_date", 500),
+    refetchInterval: 15000,
+  });
+
+  const { data: callLogs = [] } = useQuery({
+    queryKey: ["callLogs-all"],
+    queryFn: () => base44.entities.CallLog.list("-started_at", 500),
     refetchInterval: 15000,
   });
 
@@ -133,73 +142,114 @@ export default function CustomerConversationList({ selectedCustomerId, onSelect,
     return m;
   }, [customers]);
 
-  // Group messages by customer, filtered by role
   const normalizePhone = (p) => (p || "").replace(/\D/g, "");
   const myPhoneNorm = normalizePhone(myAssignedNumber || "");
 
+  // One row per customer, built from BOTH messages and calls.
   const conversations = useMemo(() => {
-    const grouped = {};
+    const onMyNumber = (from, to) => {
+      if (isOwner || !myPhoneNorm) return true;
+      return normalizePhone(from) === myPhoneNorm || normalizePhone(to) === myPhoneNorm;
+    };
+
+    const groupedMsgs = {};
     messages.forEach(msg => {
-      const cid = msg.customer_id;
-      if (!cid) return;
-
-      // Non-owners: only show threads where from_phone or to_phone matches their assigned number
-      if (!isOwner && myPhoneNorm) {
-        const fromNorm = normalizePhone(msg.from_phone || "");
-        const toNorm = normalizePhone(msg.to_phone || "");
-        if (fromNorm !== myPhoneNorm && toNorm !== myPhoneNorm) return;
-      }
-
-      if (!grouped[cid]) grouped[cid] = [];
-      grouped[cid].push(msg);
+      if (!msg.customer_id) return;
+      if (!onMyNumber(msg.from_phone, msg.to_phone)) return;
+      if (!groupedMsgs[msg.customer_id]) groupedMsgs[msg.customer_id] = [];
+      groupedMsgs[msg.customer_id].push(msg);
     });
 
-    return Object.entries(grouped).map(([customerId, msgs]) => {
-      const sorted = [...msgs].sort((a, b) =>
-        ((b.sent_at || b.created_date) || "").localeCompare((a.sent_at || a.created_date) || "")
-      );
-      const lastMsg = sorted[0];
-      const unreadMsgs = computeUnread(msgs);
+    const groupedCalls = {};
+    callLogs.forEach(call => {
+      if (!call.customer_id) return;
+      if (!onMyNumber(call.from_e164, call.to_e164)) return;
+      if (!groupedCalls[call.customer_id]) groupedCalls[call.customer_id] = [];
+      groupedCalls[call.customer_id].push(call);
+    });
+
+    const customerIds = new Set([
+      ...Object.keys(groupedMsgs),
+      ...Object.keys(groupedCalls),
+    ]);
+
+    return [...customerIds].map(customerId => {
+      const msgs = groupedMsgs[customerId] || [];
+      const calls = groupedCalls[customerId] || [];
+      const timeline = mergeTimeline(msgs, calls);
+      const lastItem = timeline[timeline.length - 1] || null;
+      const lastInboundAt = [...timeline].reverse().find(i => i.direction === "inbound")?.at || null;
+      const fallbackName = msgs[0]?.customer_name
+        || formatPhoneDisplay(lastItem?.raw?.from_e164 || lastItem?.raw?.to_e164)
+        || "Unknown Customer";
+
       return {
         customerId,
-        customer: customerMap[customerId] || { id: customerId, name: msgs[0]?.customer_name || "Unknown" },
-        lastMsg,
-        lastMsgTime: lastMsg?.sent_at || lastMsg?.created_date,
-        unreadMsgs,
+        customer: customerMap[customerId] || { id: customerId, name: fallbackName },
         msgs,
+        calls,
+        timeline,
+        lastItem,
+        lastActivityAt: lastItem?.at || null,
+        lastInboundAt,
+        unreadCount: countUnread(timeline),
+        awaiting: lastItem?.direction === "inbound",
+        hasCalls: calls.length > 0,
+        hasSMS: msgs.some(m => m.channel === "SMS"),
+        hasEmail: msgs.some(m => m.channel === "Email"),
       };
-    }).sort((a, b) => {
-      // Unread float to top, then sort by recency
-      if (a.unreadMsgs.length > 0 && b.unreadMsgs.length === 0) return -1;
-      if (b.unreadMsgs.length > 0 && a.unreadMsgs.length === 0) return 1;
-      return ((b.lastMsgTime || "") || "").localeCompare((a.lastMsgTime || "") || "");
     });
-  }, [messages, customerMap]);
+  }, [messages, callLogs, customerMap, isOwner, myPhoneNorm]);
 
-  // Apply filters + search
-  const filtered = useMemo(() => {
+  // Filters only narrow WHICH customers appear; they never change the sort.
+  const visible = useMemo(() => {
     let result = conversations;
 
-    if (activeFilter === "SMS") result = result.filter(c => c.lastMsg?.channel === "SMS");
-    else if (activeFilter === "Email") result = result.filter(c => c.lastMsg?.channel === "Email");
-    else if (activeFilter === "unread") result = result.filter(c => c.unreadMsgs.length > 0);
-    else if (activeFilter === "awaiting") result = result.filter(c => {
-      // awaiting = last message was inbound
-      return c.lastMsg?.direction === "inbound";
-    });
+    if (activeFilter === "calls") result = result.filter(c => c.hasCalls);
+    else if (activeFilter === "SMS") result = result.filter(c => c.hasSMS);
+    else if (activeFilter === "Email") result = result.filter(c => c.hasEmail);
+    else if (activeFilter === "unread") result = result.filter(c => c.unreadCount > 0);
+    else if (activeFilter === "awaiting") result = result.filter(c => c.awaiting);
+    else if (activeFilter === "starred") result = result.filter(c => !!c.customer?.is_starred);
 
     if (search.trim()) {
       const q = search.toLowerCase();
-      result = result.filter(c =>
-        c.customer?.name?.toLowerCase().includes(q) ||
-        c.lastMsg?.body?.toLowerCase().includes(q)
-      );
+      result = result.filter(c => {
+        const preview = c.lastItem?.kind === "call"
+          ? callPreview(c.lastItem.raw)
+          : (c.lastItem?.raw?.body || c.lastItem?.raw?.subject || "");
+        return c.customer?.name?.toLowerCase().includes(q) || preview.toLowerCase().includes(q);
+      });
     }
 
-    return result;
-  }, [conversations, activeFilter, search]);
+    const sorted = [...result];
+    if (sortBy === "name") {
+      sorted.sort((a, b) => (a.customer?.name || "").localeCompare(b.customer?.name || ""));
+    } else if (sortBy === "awaiting_oldest") {
+      sorted.sort((a, b) => {
+        if (a.awaiting && b.awaiting) return (a.lastInboundAt || "").localeCompare(b.lastInboundAt || "");
+        if (a.awaiting) return -1;
+        if (b.awaiting) return 1;
+        return (b.lastActivityAt || "").localeCompare(a.lastActivityAt || "");
+      });
+    } else {
+      sorted.sort((a, b) => (b.lastActivityAt || "").localeCompare(a.lastActivityAt || ""));
+    }
+    return sorted;
+  }, [conversations, activeFilter, sortBy, search]);
 
-  const totalUnread = conversations.reduce((acc, c) => acc + c.unreadMsgs.length, 0);
+  async function handleToggleStar(customer) {
+    if (!customer?.id) return;
+    try {
+      await base44.entities.Customer.update(customer.id, { is_starred: !customer.is_starred });
+      qc.invalidateQueries({ queryKey: ["customers-list"] });
+      qc.invalidateQueries({ queryKey: ["customer", customer.id] });
+    } catch {
+      toast.error("Could not update star");
+    }
+  }
+
+  const totalUnread = conversations.reduce((acc, c) => acc + c.unreadCount, 0);
 
   return (
     <div className="flex flex-col h-full">
@@ -244,6 +294,20 @@ export default function CustomerConversationList({ selectedCustomerId, onSelect,
             </button>
           ))}
         </div>
+
+        {/* Sort */}
+        <div className="mt-2">
+          <Select value={sortBy} onValueChange={setSortBy}>
+            <SelectTrigger className="h-7 text-[11px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SORTS.map(s => (
+                <SelectItem key={s.id} value={s.id} className="text-xs">{s.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       {/* Conversation list */}
@@ -251,15 +315,16 @@ export default function CustomerConversationList({ selectedCustomerId, onSelect,
         {isLoading && (
           <p className="text-xs text-muted-foreground px-4 py-3">Loading…</p>
         )}
-        {!isLoading && filtered.length === 0 && (
+        {!isLoading && visible.length === 0 && (
           <p className="text-xs text-muted-foreground px-4 py-3">No conversations found.</p>
         )}
-        {filtered.map(conv => (
+        {visible.map(conv => (
           <CustomerRow
             key={conv.customerId}
             conversation={conv}
             isSelected={conv.customerId === selectedCustomerId}
             onClick={() => onSelect(conv)}
+            onToggleStar={handleToggleStar}
           />
         ))}
       </div>

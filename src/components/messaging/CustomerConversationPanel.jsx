@@ -3,7 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import CustomerCommTab from "@/components/comms/CustomerCommTab";
 import CallButton from "@/components/calls/CallButton";
 
-// The thread's own number: the counterpart on the most recent message that has one.
+// The thread's own number: the counterpart on the most recent message or call that has one.
 function resolveThreadPhone(conversation) {
   const msgs = [...(conversation?.msgs || [])].sort((a, b) =>
     ((b.sent_at || b.created_date) || "").localeCompare((a.sent_at || a.created_date) || "")
@@ -12,6 +12,16 @@ function resolveThreadPhone(conversation) {
     const phone = m.direction === "inbound" ? m.from_phone : m.to_phone;
     if (phone) return phone;
   }
+
+  // Call-only customers have no messages — fall back to the call's other party.
+  const calls = [...(conversation?.calls || [])].sort((a, b) =>
+    ((b.started_at || b.created_date) || "").localeCompare((a.started_at || a.created_date) || "")
+  );
+  for (const c of calls) {
+    const phone = c.direction === "inbound" ? c.from_e164 : c.to_e164;
+    if (phone) return phone;
+  }
+
   return null;
 }
 

@@ -2,11 +2,13 @@ import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
-import { MessageSquare, Mail, Send, AlertCircle } from "lucide-react";
+import { MessageSquare, Mail, Phone, Send, Star, AlertCircle } from "lucide-react";
 import { format, parseISO, isValid, differenceInMinutes } from "date-fns";
 import CustomerSMSThread from "./CustomerSMSThread";
-import CommHistoryList from "./CommHistoryList";
 import MessageComposerModal from "./MessageComposerModal";
+import CallThreadView from "./CallThreadView";
+import UnifiedTimeline from "./UnifiedTimeline";
+import { useCustomerStar } from "@/hooks/useCustomerStar";
 import EmailThreadView from "./EmailThreadView";
 import EmailReplyComposer from "./EmailReplyComposer";
 import { useEmailThreads } from "./useEmailThreads";
@@ -14,7 +16,7 @@ import { useEmailThreads } from "./useEmailThreads";
 const timeOf = (m) => m?.sent_at || m?.created_date || "";
 
 // ── Summary header — computed across ALL channels (call + SMS + email) ─────────
-function CommSummaryHeader({ messages, callLogs, onCompose, callButton = null }) {
+function CommSummaryHeader({ messages, callLogs, onCompose, callButton = null, starred = false, onToggleStar }) {
   const sentCount = messages.filter(m => m.direction !== "inbound" && m.status !== "draft").length;
 
   // Every inbound/outbound touch on the customer's timeline, oldest first.
@@ -61,7 +63,16 @@ function CommSummaryHeader({ messages, callLogs, onCompose, callButton = null })
   return (
     <div className="px-4 pt-4 pb-3 border-b bg-muted/20">
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-sm font-semibold text-foreground">Communication Summary</h3>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <h3 className="text-sm font-semibold text-foreground">Communication Summary</h3>
+          <button
+            onClick={onToggleStar}
+            title={starred ? "Remove star" : "Star this customer"}
+            className={`p-0.5 rounded transition-colors ${starred ? "text-amber-500" : "text-muted-foreground/40 hover:text-amber-500"}`}
+          >
+            <Star className={`w-3.5 h-3.5 ${starred ? "fill-amber-500" : ""}`} />
+          </button>
+        </div>
         <div className="flex items-center gap-2">
           {callButton}
           <Button size="sm" onClick={onCompose} className="h-7 text-xs gap-1.5">
@@ -100,14 +111,14 @@ function CommSummaryHeader({ messages, callLogs, onCompose, callButton = null })
 }
 
 // ── All channel view: full history plus the email reply composer ───────────────
-function AllChannelView({ customer }) {
+function AllChannelView({ customer, messages, callLogs }) {
   const { threads } = useEmailThreads(customer?.id);
   const latestThread = threads[0] || null;
 
   return (
     <div className="flex flex-col h-full">
       <div className="flex-1 overflow-y-auto">
-        <CommHistoryList customerId={customer.id} />
+        <UnifiedTimeline customer={customer} messages={messages} callLogs={callLogs} />
       </div>
       {latestThread && <EmailReplyComposer customer={customer} thread={latestThread} />}
     </div>
@@ -118,6 +129,7 @@ function AllChannelView({ customer }) {
 export default function CustomerCommTab({ customer, callButton = null }) {
   const [activeChannel, setActiveChannel] = useState("SMS");
   const [composerOpen, setComposerOpen] = useState(false);
+  const { starred, toggle: toggleStar } = useCustomerStar(customer?.id);
 
   const { data: messages = [] } = useQuery({
     queryKey: ["commMessages", customer?.id],
@@ -136,6 +148,7 @@ export default function CustomerCommTab({ customer, callButton = null }) {
   const CHANNELS = [
     { id: "SMS", label: "SMS", icon: MessageSquare },
     { id: "Email", label: "Email", icon: Mail },
+    { id: "Calls", label: "Calls", icon: Phone },
     { id: "All", label: "All", icon: null },
   ];
 
@@ -147,6 +160,8 @@ export default function CustomerCommTab({ customer, callButton = null }) {
         callLogs={callLogs}
         onCompose={() => setComposerOpen(true)}
         callButton={callButton}
+        starred={starred}
+        onToggleStar={toggleStar}
       />
 
       {/* Channel tab switcher */}
@@ -178,8 +193,11 @@ export default function CustomerCommTab({ customer, callButton = null }) {
         {activeChannel === "Email" && (
           <EmailThreadView customer={customer} />
         )}
+        {activeChannel === "Calls" && (
+          <CallThreadView callLogs={callLogs} />
+        )}
         {activeChannel === "All" && (
-          <AllChannelView customer={customer} />
+          <AllChannelView customer={customer} messages={messages} callLogs={callLogs} />
         )}
       </div>
 
