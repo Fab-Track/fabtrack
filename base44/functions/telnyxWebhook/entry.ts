@@ -221,7 +221,7 @@ async function handleInboundMessage({ organization_id, phoneNumber, payload }) {
     phone_number_id: phoneNumber.id,
     contact_phone_e164: fromE164,
     customer_id: match?.customer_id || null,
-    preview: text,
+    preview: text || (payload.media?.length ? "[MMS]" : ""),
     incrementUnread: true,
   });
 
@@ -239,9 +239,7 @@ async function handleInboundMessage({ organization_id, phoneNumber, payload }) {
     from_phone: fromE164,
     to_phone: phoneNumber.phone_number,
     body: text,
-    attachments: (payload.media || []).map((m) => ({
-      url: m.url, name: (m.url || "").split("/").pop(), type: m.content_type,
-    })),
+    attachments: await saveInboundMedia(payload.media),
     segments: payload.parts || 1,
     sent_at: payload.received_at || new Date().toISOString(),
   });
@@ -265,6 +263,36 @@ async function handleInboundMessage({ organization_id, phoneNumber, payload }) {
       target_roles: [],
     });
   }
+}
+
+// MMS media sits behind Telnyx's authenticated API and its links expire, so copy each item into
+// app storage and keep the private file URI on the message (the UI signs it for display).
+// A media item that fails to download never loses the message itself.
+async function saveInboundMedia(media) {
+  const items = Array.isArray(media) ? media.slice(0, 10) : [];
+  const saved = [];
+
+  for (const m of items) {
+    const url = m?.url;
+    if (!url) continue;
+    const type = m.content_type || "";
+    const name = decodeURIComponent((url.split("?")[0].split("/").pop() || "attachment")).slice(-80);
+    try {
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${Deno.env.get("TELNYX_API_KEY")}` },
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!res.ok) continue;
+      const bytes = await res.arrayBuffer();
+      const file = new File([bytes], name, { type: type || "application/octet-stream" });
+      const uploaded = await base44.asServiceRole.integrations.Core.UploadPrivateFile({ file });
+      if (uploaded?.file_uri) saved.push({ url: uploaded.file_uri, name, type });
+    } catch {
+      // skip this item
+    }
+  }
+
+  return saved;
 }
 
 // ---------------------------------------------------------------------------

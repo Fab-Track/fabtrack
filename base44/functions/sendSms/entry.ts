@@ -71,6 +71,25 @@ export default async function (req) {
       return json({ sent: false, reason: "no_sending_number" }, 200);
     }
 
+    // Media: Telnyx has to download each file, so a private upload is signed for this send.
+    // The message keeps the private file URI so the thread can sign it again when displaying.
+    const mediaUrls = [];
+    for (const att of attachments) {
+      const url = String(att?.url || "");
+      if (!url) continue;
+      if (/^https?:\/\//i.test(url)) {
+        mediaUrls.push(url);
+        continue;
+      }
+      const signed = await base44.asServiceRole.integrations.Core.CreateFileSignedUrl(
+        { file_uri: url, expires_in: 3600 },
+      ).catch(() => null);
+      if (signed?.signed_url) mediaUrls.push(signed.signed_url);
+    }
+    if (attachments.length && !mediaUrls.length && !text) {
+      return json({ sent: false, reason: "media_unavailable" }, 400);
+    }
+
     // Send through Telnyx.
     const res = await fetch(`${TELNYX_API}/messages`, {
       method: "POST",
@@ -83,7 +102,7 @@ export default async function (req) {
         to: toE164,
         text,
         messaging_profile_id: profile.messaging_profile_id,
-        ...(attachments.length ? { media_urls: attachments.map((a) => a.url) } : {}),
+        ...(mediaUrls.length ? { media_urls: mediaUrls } : {}),
       }),
       signal: AbortSignal.timeout(15000),
     });
