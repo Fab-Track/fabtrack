@@ -1,6 +1,17 @@
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { AlertCircle, DollarSign, CheckCircle2, Sparkles, FileText } from "lucide-react";
 import { isPast, parseISO } from "date-fns";
 import { toast } from "sonner";
@@ -22,6 +33,8 @@ export default function JobFinancialSummary({
   onInvoiceClick, onCreateDepositInvoice, onCreateFinalInvoice, onNewEstimate,
 }) {
   const qc = useQueryClient();
+  // Invoice that was just marked paid; drives the "move to Paid / Closed?" prompt.
+  const [paidMovePrompt, setPaidMovePrompt] = useState(null);
 
   // ── Derived state ─────────────────────────────────────────────────────────
   const approvedEstimate = (estimates || []).find(e => e.status === "Approved");
@@ -61,6 +74,8 @@ export default function JobFinancialSummary({
   ) : [];
 
   // ── Mark Paid mutation ────────────────────────────────────────────────────
+  // Marking a final invoice paid no longer moves the job by itself: the user is
+  // asked whether to move it to Paid / Closed, and may keep it where it is.
   const markPaid = useMutation({
     mutationFn: async (inv) => {
       const now = new Date().toISOString().split("T")[0];
@@ -73,14 +88,26 @@ export default function JobFinancialSummary({
       if (inv.invoice_type === "Deposit" && job.stage === "Awaiting Deposit") {
         await base44.entities.Job.update(job.id, { stage: "Deposit Received" });
       }
-      if (inv.invoice_type === "Final") {
-        await base44.entities.Job.update(job.id, { stage: "Paid / Closed", pipeline_board: "Billing" });
-      }
     },
-    onSuccess: () => {
+    onSuccess: (_data, inv) => {
       qc.invalidateQueries(["invoices", job.id]);
       qc.invalidateQueries(["job", job.id]);
       toast.success("Invoice marked as paid");
+      if (inv.invoice_type === "Final" && job.stage !== "Paid / Closed") {
+        setPaidMovePrompt(inv);
+      }
+    },
+  });
+
+  // Confirmed from the prompt — the only path that moves the job to Paid / Closed.
+  const moveToPaidClosed = useMutation({
+    mutationFn: () =>
+      base44.entities.Job.update(job.id, { stage: "Paid / Closed", pipeline_board: "Billing" }),
+    onSuccess: () => {
+      qc.invalidateQueries(["job", job.id]);
+      qc.invalidateQueries(["jobs"]);
+      toast.success(`${job.job_name} moved to Paid / Closed`);
+      setPaidMovePrompt(null);
     },
   });
 
@@ -282,6 +309,25 @@ export default function JobFinancialSummary({
           </p>
         </div>
       )}
+
+      {/* ── Move to Paid / Closed prompt ──────────────────────────────── */}
+      <AlertDialog open={!!paidMovePrompt} onOpenChange={(open) => !open && setPaidMovePrompt(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Move this job to Paid / Closed?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {paidMovePrompt?.invoice_number || "The final invoice"} is marked paid. Move {job.job_name} to the
+              Billing board under "Paid / Closed", or keep it in its current stage?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it where it is</AlertDialogCancel>
+            <AlertDialogAction onClick={() => moveToPaidClosed.mutate()}>
+              Move to Paid / Closed
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
