@@ -127,7 +127,12 @@ export default function JobMoneyFlowPanel({ job }) {
     };
   }, [estimates, invoices, payments]);
 
-  const paidInvoiceCount = invoices.filter((i) => i.status === "Paid" || (i.amount_paid || 0) > 0).length;
+  // An invoice counts as paid only when it is fully covered — a partial payment is not "paid".
+  const isFullyPaid = (inv) => {
+    const total = Number(inv.total || 0);
+    return total > 0 && Number(inv.balance_due || 0) <= 0 && Number(inv.amount_paid || 0) >= total;
+  };
+  const paidInvoiceCount = invoices.filter(isFullyPaid).length;
   const subs = {
     estimated: `${totals.counts.estimates} approved estimate${totals.counts.estimates === 1 ? "" : "s"}${
       totals.approvedCOs.length ? ` + ${totals.approvedCOs.length} change order${totals.approvedCOs.length === 1 ? "" : "s"}` : ""

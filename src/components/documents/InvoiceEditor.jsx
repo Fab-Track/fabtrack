@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
@@ -90,6 +90,12 @@ export default function InvoiceEditor({ invoice, job, jobInvoices = [], estimate
     return "";
   });
 
+  // Status is derived from the invoice's payments on the server. Follow it here so the editor
+  // never saves a stale status back over a payment-driven Paid / Unpaid.
+  useEffect(() => {
+    if (invoice?.status) setStatus(invoice.status);
+  }, [invoice?.status]);
+
   const rawSubtotal = lines.reduce((s, l) => s + (l.total || 0), 0);
   const subtotal = depositModifier === "50%" ? rawSubtotal * 0.5 : rawSubtotal;
   const discountAmt = subtotal * (discount / 100);
@@ -159,7 +165,8 @@ export default function InvoiceEditor({ invoice, job, jobInvoices = [], estimate
   }
 
   function handleReviewAndSend() {
-    if (requiresPaymentMethod && !paymentMethod) {
+    // A payment-driven Paid status already carries its method on the payment records.
+    if (requiresPaymentMethod && !paymentMethod && invoicePayments.length === 0) {
       toast.error("Please select a Payment Method before saving.");
       return;
     }
