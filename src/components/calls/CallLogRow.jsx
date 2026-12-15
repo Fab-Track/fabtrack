@@ -25,6 +25,8 @@ export default function CallLogRow({ log, customerName = null }) {
   const other = outbound ? log.to_e164 : log.from_e164;
   const line = outbound ? log.from_e164 : log.to_e164;
   const duration = formatDuration(log.duration_seconds);
+  // Voicemail recordings land in recording_url (voicemail_url is the legacy field).
+  const playbackUrl = log.recording_url || log.voicemail_url || null;
 
   const when = log.started_at || log.created_date;
   const whenLabel = when && isValid(parseISO(when)) ? format(parseISO(when), "MMM d, h:mm a") : "";
@@ -51,9 +53,9 @@ export default function CallLogRow({ log, customerName = null }) {
       <div className="text-right shrink-0 space-y-0.5">
         <p className="text-xs text-muted-foreground whitespace-nowrap">{whenLabel}</p>
         {duration && <p className="text-xs font-mono">{duration}</p>}
-        {log.recording_url && (
+        {playbackUrl && (
           <a
-            href={log.recording_url}
+            href={playbackUrl}
             target="_blank"
             rel="noreferrer"
             className="text-xs text-accent hover:underline"

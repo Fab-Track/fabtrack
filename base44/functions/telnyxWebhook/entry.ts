@@ -92,6 +92,10 @@ export default async function (req) {
         await handleCallHangup({ payload });
         break;
 
+      case eventType === "call.speak.ended":
+        await handleSpeakEnded({ payload });
+        break;
+
       case eventType === "call.recording.saved":
         await handleRecordingSaved({ payload });
         break;
@@ -511,17 +515,28 @@ async function handleCallHangup({ payload }) {
 // Handler: recording saved — store the recording URL on the call
 // ---------------------------------------------------------------------------
 async function handleRecordingSaved({ payload }) {
-  const log = await findCallLogByControlId(payload.call_control_id);
+  const url = payload.recording_urls?.mp3 || payload.public_recording_urls?.mp3 || null;
+  // The saved event can report the destination leg's control id, so fall back to the session.
+  const log = await findCallLogByControlId(payload.call_control_id)
+    || await findInboundLogBySession(payload.call_session_id);
+  console.log("recording.saved", {
+    ccid: payload.call_control_id,
+    session: payload.call_session_id,
+    url,
+    matched_log: log?.id || null,
+    status: log?.status || null,
+  });
   if (!log) return;
-  const patch = {
-    recording_url: payload.recording_urls?.mp3 || payload.public_recording_urls?.mp3 || null,
-  };
+
+  const patch = { recording_url: url };
   // A voicemail's length is how long the message is, so the row can read "Voicemail · 0:23".
   if (log.status === "voicemail") {
+    patch.voicemail_url = url;
     const secs = secondsBetween(payload.recording_started_at, payload.recording_ended_at);
     if (secs > 0) patch.duration_seconds = secs;
   }
   await base44.asServiceRole.entities.CallLog.update(log.id, patch);
+  console.log("recording.saved mapped", { call_log_id: log.id, duration_seconds: patch.duration_seconds ?? null });
 }
 
 // ---------------------------------------------------------------------------
@@ -791,11 +806,9 @@ async function takeOverForVoicemail(inLog) {
     await telnyx("POST", `/calls/${inboundLeg}/actions/hangup`, {}).catch(() => {});
     return;
   }
-  console.log("voicemail: leg already answered, greeting + record_start", { inboundLeg });
+  console.log("voicemail: leg already answered, greeting sent", { inboundLeg });
   await base44.asServiceRole.entities.CallLog.update(inLog.id, { status: "voicemail" });
-  await telnyx("POST", `/calls/${inboundLeg}/actions/record_start`, {
-    format: "mp3", channels: "single",
-  }).catch(() => {});
+  // Recording starts on call.speak.ended (handleSpeakEnded matches by the voicemail status).
 }
 
 // The transfer's cancellation and this answer can cross in flight, so one short retry before we
@@ -816,18 +829,64 @@ async function answerInboundLeg(inboundLeg, clientState) {
   return res;
 }
 
-// Speak the greeting, then record. Status stays "voicemail" and answered_at is never set, so the
-// call is not logged as answered and gets no missed-call text-back.
+// Speak the greeting; recording starts when it finishes (handleSpeakEnded), so the saved audio is
+// just the caller's message. Status stays "voicemail" and answered_at is never set, so the call is
+// not logged as answered and gets no missed-call text-back.
 async function startGreetingAndRecording(inLog) {
   const profile = await loadCommsProfile(inLog.organization_id);
   await base44.asServiceRole.entities.CallLog.update(inLog.id, { status: "voicemail" });
-  await telnyx("POST", `/calls/${inLog.call_control_id}/actions/speak`, {
+
+  const clientState = b64Encode(JSON.stringify({
+    purpose: "inbound_voicemail",
+    call_log_id: inLog.id,
+    organization_id: inLog.organization_id,
+  }));
+  const spoke = await telnyx("POST", `/calls/${inLog.call_control_id}/actions/speak`, {
     payload: await voicemailGreeting(profile, inLog.organization_id),
     voice: "female", language: "en-US",
-  }).catch(() => ({}));
-  await telnyx("POST", `/calls/${inLog.call_control_id}/actions/record_start`, {
-    format: "mp3", channels: "single",
-  }).catch(() => ({}));
+    client_state: clientState,
+  }).catch(() => ({ ok: false }));
+
+  console.log("voicemail: greeting speak", {
+    ccid: inLog.call_control_id, ok: spoke?.ok, status: spoke?.status ?? null,
+  });
+  // No greeting means no call.speak.ended, so record straight away to keep the caller's message.
+  if (spoke?.ok === false) await startVoicemailRecording(inLog.call_control_id, inLog);
+}
+
+// The greeting finished on the voicemail leg -> start recording the caller's message.
+async function handleSpeakEnded({ payload }) {
+  const state = decodeClientState(payload.client_state);
+  const log = await findCallLogByControlId(payload.call_control_id);
+  console.log("voicemail: speak ended", {
+    ccid: payload.call_control_id, purpose: state?.purpose || null, status: log?.status || null,
+  });
+  if (!log || log.ended_at) return;
+  if (state?.purpose !== "inbound_voicemail" && log.status !== "voicemail") return;
+  await startVoicemailRecording(payload.call_control_id, log);
+}
+
+// record_start on the answered inbound leg. Request and response are logged both ways so the next
+// test shows whether Telnyx accepted it, and why not when it did not.
+async function startVoicemailRecording(ccid, log) {
+  const body = { format: "mp3", channels: "single", play_beep: true, max_length: 120 };
+  console.log("voicemail: record_start request", { ccid, call_log_id: log?.id || null, body });
+
+  let res = await telnyx("POST", `/calls/${ccid}/actions/record_start`, body)
+    .catch((e) => ({ ok: false, status: null, body: String(e) }));
+  console.log("voicemail: record_start response", {
+    ccid, ok: res?.ok, status: res?.status ?? null, body: res?.body ?? null,
+  });
+
+  if (res?.ok === false) {                 // the leg can still be settling right after speaking
+    await new Promise((r) => setTimeout(r, 400));
+    res = await telnyx("POST", `/calls/${ccid}/actions/record_start`, body)
+      .catch((e) => ({ ok: false, status: null, body: String(e) }));
+    console.log("voicemail: record_start retry", {
+      ccid, ok: res?.ok, status: res?.status ?? null, body: res?.body ?? null,
+    });
+  }
+  return res;
 }
 
 async function voicemailGreeting(profile, organization_id) {
