@@ -18,6 +18,7 @@
 
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { normalizeE164, rowsOf, json, b64Encode, b64Decode, telnyx, findOrCreateConversation } from '../../shared/telnyx.ts';
+import { ensureValidToken, buildRawEmail, sendGmailMessage } from '../../shared/gmail.js';
 
 const TELNYX_API = "https://api.telnyx.com/v2";
 
@@ -485,6 +486,7 @@ async function handleCallHangup({ payload }) {
 
   const ended = new Date();
   const wasAnswered = !!log.answered_at;
+  const alreadyEnded = !!log.ended_at;             // duplicate hangup -> never notify twice
   const nextStatus = wasAnswered ? "answered" : (log.status === "voicemail" ? "voicemail" : "missed");
   await base44.asServiceRole.entities.CallLog.update(log.id, {
     status: nextStatus,
@@ -493,6 +495,11 @@ async function handleCallHangup({ payload }) {
       ? Math.max(0, Math.round((ended - new Date(log.answered_at)) / 1000))
       : (nextStatus === "voicemail" ? (log.duration_seconds || 0) : 0),
   });
+
+  // A voicemail was left -> tell the shop, once, on the first close of the row.
+  if (log.direction === "inbound" && nextStatus === "voicemail" && !alreadyEnded) {
+    await notifyVoicemail(log);
+  }
 
   // Missed inbound -> courtesy text-back. A voicemail means the caller already reached us and
   // left a message, so a "sorry we missed you" text would just be noise.
@@ -897,6 +904,119 @@ async function voicemailGreeting(profile, organization_id) {
   ));
   const name = orgs[0]?.name || "our shop";
   return `You've reached ${name}. Sorry we missed you. Please leave your name, your number, and a short message after the tone.`;
+}
+
+// ---------------------------------------------------------------------------
+// New-voicemail notification (text + email) — fired once per voicemail
+// ---------------------------------------------------------------------------
+async function notifyVoicemail(log) {
+  try {
+    const profile = await loadCommsProfile(log.organization_id);
+    if (!profile) return;
+    const wantSms = profile.voicemail_notify_sms !== false;
+    const wantEmail = profile.voicemail_notify_email !== false;
+    if (!wantSms && !wantEmail) return;
+
+    const customer = log.customer_id
+      ? await base44.asServiceRole.entities.Customer.get(log.customer_id).catch(() => null)
+      : null;
+    const caller = displayPhone(log.from_e164);
+    const who = customer?.name ? `${caller} (${customer.name})` : caller;
+    const when = new Date(log.started_at || Date.now()).toLocaleString("en-US", {
+      timeZone: "America/Denver",
+      month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+    });
+    const link = `https://fab-track.io/call-logs?call=${log.id}`;
+    // The recording is usually saved a moment after the call ends; when it is already there, say so.
+    const recording = log.recording_url || log.voicemail_url || null;
+    const body = `New voicemail from ${who} at ${when}.`
+      + (recording ? ` Recording: ${recording}` : "")
+      + ` Listen in FabTrack: ${link}`;
+
+    if (wantSms) {
+      const phoneNumber = log.phone_number_id
+        ? await base44.asServiceRole.entities.TwilioPhoneNumber.get(log.phone_number_id).catch(() => null)
+        : null;
+      const to = normalizeE164(profile.voicemail_notify_number)
+        || normalizeE164((phoneNumber?.forward_to_numbers || [])[0]);
+      if (!to) {
+        console.log("voicemail notify: no text recipient", { call_log_id: log.id });
+      } else {
+        // sendSms gates on comms_status, so this starts delivering the moment texting is live.
+        const res = await base44.asServiceRole.functions.invoke("sendSms", {
+          organization_id: log.organization_id, to, body,
+          automation_trigger: "voicemail",
+        }).catch((e) => ({ data: { sent: false, reason: String(e) } }));
+        console.log("voicemail notify: sms", { to, result: res?.data || null });
+      }
+    }
+
+    if (wantEmail) {
+      const orgs = rowsOf(await base44.asServiceRole.entities.Organization.filter(
+        { id: log.organization_id }, { limit: 1 },
+      ));
+      let to = (profile.voicemail_notify_email_addr || orgs[0]?.email || "").trim();
+      if (!to) to = await defaultNotifyEmail(log.organization_id);
+      if (!to) {
+        console.log("voicemail notify: no email recipient", { call_log_id: log.id });
+      } else {
+        await sendVoicemailEmail({
+          organization_id: log.organization_id, to,
+          subject: `New voicemail from ${who}`, body,
+        });
+      }
+    }
+  } catch (e) {
+    console.error("voicemail notify failed", String(e));
+  }
+}
+
+// No address configured -> the shop owner, then an admin, so the email never goes nowhere.
+async function defaultNotifyEmail(organization_id) {
+  for (const role of ["owner", "admin"]) {
+    const rows = rowsOf(await base44.asServiceRole.entities.User.filter(
+      { organization_id, role },
+    ));
+    if (rows[0]?.email) return rows[0].email;
+  }
+  return null;
+}
+
+// Sends through the shop's connected shared inbox — the same Gmail account conversations use.
+async function sendVoicemailEmail({ organization_id, to, subject, body }) {
+  const accounts = rowsOf(await base44.asServiceRole.entities.EmailAccount.filter(
+    { organization_id, account_type: "shared", status: "connected" }, { limit: 1 },
+  ));
+  const account = accounts[0];
+  if (!account?.refresh_token) {
+    console.log("voicemail notify: no connected shared inbox, email skipped", { organization_id, to });
+    return;
+  }
+  const token = await ensureValidToken(
+    account, Deno.env.get("GOOGLE_OAUTH_CLIENT_ID"), Deno.env.get("GOOGLE_OAUTH_CLIENT_SECRET"),
+  );
+  if (token.expiry) {
+    await base44.asServiceRole.entities.EmailAccount.update(account.id, {
+      access_token: token.access_token, token_expiry: token.expiry,
+    });
+  }
+  const raw = buildRawEmail({
+    fromName: account.display_name || null,
+    fromEmail: account.email,
+    toEmail: to,
+    subject,
+    body,
+  });
+  const sent = await sendGmailMessage(token.access_token, raw);
+  console.log("voicemail notify: email sent", { to, from: account.email, id: sent?.id || null });
+}
+
+// (801) 210-9103 style, for messages a person reads.
+function displayPhone(e164) {
+  const d = String(e164 || "").replace(/\D/g, "");
+  if (d.length === 11 && d.startsWith("1")) return `(${d.slice(1, 4)}) ${d.slice(4, 7)}-${d.slice(7)}`;
+  if (d.length === 10) return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
+  return e164 || "unknown caller";
 }
 
 function secondsBetween(startIso, endIso) {

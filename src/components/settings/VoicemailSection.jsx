@@ -25,6 +25,10 @@ export default function VoicemailSection() {
   const [enabled, setEnabled] = useState(true);
   const [greeting, setGreeting] = useState("");
   const [ringSeconds, setRingSeconds] = useState(15);
+  const [notifySms, setNotifySms] = useState(true);
+  const [notifyEmail, setNotifyEmail] = useState(true);
+  const [notifyNumber, setNotifyNumber] = useState("");
+  const [notifyEmailAddr, setNotifyEmailAddr] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -44,6 +48,10 @@ export default function VoicemailSection() {
         setEnabled(row?.voicemail_enabled !== false);
         setGreeting(row?.voicemail_greeting_text || "");
         setRingSeconds(Number(row?.voicemail_ring_seconds) || 15);
+        setNotifySms(row?.voicemail_notify_sms !== false);
+        setNotifyEmail(row?.voicemail_notify_email !== false);
+        setNotifyNumber(row?.voicemail_notify_number || "");
+        setNotifyEmailAddr(row?.voicemail_notify_email_addr || "");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -62,6 +70,10 @@ export default function VoicemailSection() {
       voicemail_enabled: enabled,
       voicemail_greeting_text: greeting.trim() || null,
       voicemail_ring_seconds: secs,
+      voicemail_notify_sms: notifySms,
+      voicemail_notify_email: notifyEmail,
+      voicemail_notify_number: notifyNumber.trim() || null,
+      voicemail_notify_email_addr: notifyEmailAddr.trim() || null,
     };
 
     setSaving(true);
@@ -140,6 +152,45 @@ export default function VoicemailSection() {
               <p className="text-[11px] text-muted-foreground mt-1">
                 Leave blank to use the default greeting.
               </p>
+            </div>
+          </div>
+
+          <div className="border-t pt-4 space-y-3">
+            <div>
+              <p className="text-sm font-medium">Notify me about new voicemails</p>
+              <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
+                A text and an email the moment a caller leaves a message, each naming the caller and
+                linking straight to it. Texts start delivering once your texting registration is approved.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between gap-4">
+              <Label className="text-sm">Text message</Label>
+              <Switch checked={notifySms} onCheckedChange={setNotifySms} disabled={!enabled} />
+            </div>
+            <div>
+              <Label className="text-xs">Send the text to</Label>
+              <Input
+                value={notifyNumber}
+                onChange={(e) => setNotifyNumber(e.target.value)}
+                placeholder="Defaults to the cell we forward calls to"
+                disabled={!enabled || !notifySms}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-4">
+              <Label className="text-sm">Email</Label>
+              <Switch checked={notifyEmail} onCheckedChange={setNotifyEmail} disabled={!enabled} />
+            </div>
+            <div>
+              <Label className="text-xs">Send the email to</Label>
+              <Input
+                type="email"
+                value={notifyEmailAddr}
+                onChange={(e) => setNotifyEmailAddr(e.target.value)}
+                placeholder="Defaults to your company email"
+                disabled={!enabled || !notifyEmail}
+              />
             </div>
           </div>
 

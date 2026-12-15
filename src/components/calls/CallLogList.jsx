@@ -9,7 +9,7 @@ import CallLogRow from "./CallLogRow";
  * Read-only call log list, newest first. RLS scopes reads to the org and
  * blocks writes, so nothing here mutates records.
  */
-export default function CallLogList({ customerId = null, jobId = null, limit = 100 }) {
+export default function CallLogList({ customerId = null, jobId = null, limit = 100, highlightId = null }) {
   const orgId = useOrgId();
 
   const { data: logs = [], isLoading } = useQuery({
@@ -53,7 +53,12 @@ export default function CallLogList({ customerId = null, jobId = null, limit = 1
   return (
     <div className="divide-y">
       {logs.map((log) => (
-        <CallLogRow key={log.id} log={log} customerName={nameById[log.customer_id] || null} />
+        <CallLogRow
+          key={log.id}
+          log={log}
+          customerName={nameById[log.customer_id] || null}
+          highlight={log.id === highlightId}
+        />
       ))}
     </div>
   );

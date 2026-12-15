@@ -130,6 +130,24 @@
       "default": 15,
       "description": "How long the cell rings before the caller goes to voicemail. Must be shorter than the cell carrier's own voicemail pickup."
     },
+    "voicemail_notify_sms": {
+      "type": "boolean",
+      "default": true,
+      "description": "Whether a new voicemail sends a text to the shop. Texts only deliver once comms_status is active."
+    },
+    "voicemail_notify_email": {
+      "type": "boolean",
+      "default": true,
+      "description": "Whether a new voicemail sends an email to the shop"
+    },
+    "voicemail_notify_number": {
+      "type": "string",
+      "description": "E.164 number that receives the new-voicemail text. Null uses the number's first forward-to cell."
+    },
+    "voicemail_notify_email_addr": {
+      "type": "string",
+      "description": "Email address that receives the new-voicemail email. Null uses the organization's company email."
+    },
     "business_hours": {
       "type": "object",
       "description": "Business hours configuration for call handling (nullable)"

@@ -20,7 +20,7 @@ function formatDuration(seconds) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-export default function CallLogRow({ log, customerName = null }) {
+export default function CallLogRow({ log, customerName = null, highlight = false }) {
   const outbound = log.direction === "outbound";
   const other = outbound ? log.to_e164 : log.from_e164;
   const line = outbound ? log.from_e164 : log.to_e164;
@@ -32,7 +32,10 @@ export default function CallLogRow({ log, customerName = null }) {
   const whenLabel = when && isValid(parseISO(when)) ? format(parseISO(when), "MMM d, h:mm a") : "";
 
   return (
-    <div className="flex items-start gap-3 px-4 py-3">
+    <div
+      id={`call-${log.id}`}
+      className={`flex items-start gap-3 px-4 py-3 ${highlight ? "bg-accent/10 ring-1 ring-inset ring-accent/40" : ""}`}
+    >
       <div className={`mt-0.5 rounded-full p-1.5 shrink-0 ${outbound ? "bg-blue-50 text-blue-600" : "bg-green-50 text-green-600"}`}>
         {outbound ? <PhoneOutgoing className="w-3.5 h-3.5" /> : <PhoneIncoming className="w-3.5 h-3.5" />}
       </div>

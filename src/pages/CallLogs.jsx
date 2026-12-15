@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React, { useEffect, useRef } from "react";
 import CallLogList from "@/components/calls/CallLogList";
 import Dialer from "@/components/calls/Dialer";
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,16 @@ import { Phone } from "lucide-react";
 
 export default function CallLogs() {
   const dialerRef = useRef(null);
+  // A voicemail notification links here with ?call=<id>, so scroll that row into view.
+  const highlightId = new URLSearchParams(window.location.search).get("call");
+
+  useEffect(() => {
+    if (!highlightId) return;
+    const timer = setTimeout(() => {
+      document.getElementById(`call-${highlightId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [highlightId]);
 
   function focusDialer() {
     dialerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -27,7 +37,7 @@ export default function CallLogs() {
       <Dialer inputRef={dialerRef} className="mb-4" />
 
       <div className="bg-card border rounded-xl overflow-hidden">
-        <CallLogList limit={200} />
+        <CallLogList limit={200} highlightId={highlightId} />
       </div>
     </div>
   );
