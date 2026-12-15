@@ -14,7 +14,9 @@ import { toast } from "sonner";
 // after the number (or a typed name), or an existing customer the number belongs to.
 export default function LinkCustomerDialog({ open, onClose, phone, onLinked }) {
   const qc = useQueryClient();
-  const [name, setName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [email, setEmail] = useState("");
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
   const [linkingId, setLinkingId] = useState(null);
@@ -49,13 +51,17 @@ export default function LinkCustomerDialog({ open, onClose, phone, onLinked }) {
     try {
       const res = await base44.functions.invoke("linkUnknownThread", {
         phone,
-        name: name.trim() || null,
+        first_name: firstName.trim() || null,
+        last_name: lastName.trim() || null,
+        email: email.trim() || null,
       });
       const customer = res.data?.customer;
       if (!customer) throw new Error(res.data?.error || "Could not add customer");
       refresh();
       toast.success(`Added ${customer.name}`);
-      setName("");
+      setFirstName("");
+      setLastName("");
+      setEmail("");
       onLinked?.(customer);
       onClose();
     } catch (err) {
@@ -94,22 +100,41 @@ export default function LinkCustomerDialog({ open, onClose, phone, onLinked }) {
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
             New customer
           </p>
-          <div className="flex items-center gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <Input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={label || "Customer name"}
+              value={firstName}
+              onChange={(e) => setFirstName(e.target.value)}
+              placeholder="First name"
+              className="h-9 text-sm"
+              autoFocus
+            />
+            <Input
+              value={lastName}
+              onChange={(e) => setLastName(e.target.value)}
+              placeholder="Last name"
               className="h-9 text-sm"
             />
-            <Button size="sm" onClick={handleCreate} disabled={creating} className="h-9 gap-1.5 shrink-0">
-              {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserPlus className="w-3.5 h-3.5" />}
-              Create
-            </Button>
           </div>
+          <Input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="Email (optional)"
+            className="h-9 text-sm"
+          />
+          <Button
+            size="sm"
+            onClick={handleCreate}
+            disabled={creating || (!firstName.trim() && !lastName.trim())}
+            className="h-9 w-full gap-1.5"
+          >
+            {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserPlus className="w-3.5 h-3.5" />}
+            Create Customer
+          </Button>
           <p className="text-[11px] text-muted-foreground">
             Saved with {label} as the phone number.
           </p>

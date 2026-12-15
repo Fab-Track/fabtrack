@@ -35,10 +35,17 @@ export default async function (req) {
       await ensureCustomerHasPhone(base44, customer, phone);
       customer = await base44.asServiceRole.entities.Customer.get(customer.id);
     } else {
-      const name = String(body.name || '').trim() || displayPhone(phone);
+      const first = String(body.first_name || '').trim();
+      const last = String(body.last_name || '').trim();
+      const typed = [first, last].filter(Boolean).join(' ');
+      const name = typed || String(body.name || '').trim() || displayPhone(phone);
+      const email = String(body.email || '').trim();
       customer = await base44.asServiceRole.entities.Customer.create({
         organization_id,
         name,
+        ...(first ? { first_name: first } : {}),
+        ...(last ? { last_name: last } : {}),
+        ...(email ? { email } : {}),
         phone,
         phone_e164: phone,
       });
