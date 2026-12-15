@@ -109,6 +109,7 @@ const ShopLogPublicForm = lazyRetry(() => import('@/pages/ShopLogPublicForm'), '
 const OAuthConsent      = lazyRetry(() => import('@/pages/OAuthConsent'), 'OAuthConsent');
 const Account          = lazyRetry(() => import('@/pages/Account'), 'Account');
 const CallLogs         = lazyRetry(() => import('@/pages/CallLogs'), 'CallLogs');
+const JobMoneyFlowMockup = lazyRetry(() => import('@/pages/JobMoneyFlowMockup'), 'JobMoneyFlowMockup');
 
 // Minimal fallback shown while a lazy chunk loads
 function PageLoader() {
@@ -297,6 +298,7 @@ const AuthenticatedApp = () => {
           <Route path="/jobs/:id" element={<JobDetail />} />
           <Route path="/jobs/:id/edit" element={<EditJob />} />
           <Route path="/jobs/:jobId/estimates/:estimateId" element={<EstimatePage />} />
+          <Route path="/money-flow-mockup" element={<JobMoneyFlowMockup />} />
           <Route path="/work-centers" element={<WorkCenters />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/schedule" element={<Schedule />} />
