@@ -22,7 +22,10 @@ export function formatCallDuration(seconds) {
 export function callPreview(log) {
   if (!log) return "";
   if (log.status === "missed") return "Missed call";
-  if (log.status === "voicemail") return "Voicemail";
+  if (log.status === "voicemail") {
+    const dur = formatCallDuration(log.duration_seconds);
+    return dur ? `Voicemail · ${dur}` : "Voicemail";
+  }
   const dir = log.direction === "inbound" ? "Incoming call" : "Outgoing call";
   const dur = formatCallDuration(log.duration_seconds);
   return dur ? `${dir} · ${dur}` : dir;

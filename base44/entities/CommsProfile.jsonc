@@ -116,6 +116,20 @@
       "type": "string",
       "description": "Announcement played before recording starts (nullable)"
     },
+    "voicemail_enabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "Whether an unanswered inbound call goes to FabTrack's own voicemail instead of the cell carrier's. When false, an unanswered call is logged as missed."
+    },
+    "voicemail_greeting_text": {
+      "type": "string",
+      "description": "Greeting spoken to the caller before the beep. Null uses the built-in default greeting."
+    },
+    "voicemail_ring_seconds": {
+      "type": "number",
+      "default": 15,
+      "description": "How long the cell rings before the caller goes to voicemail. Must be shorter than the cell carrier's own voicemail pickup."
+    },
     "business_hours": {
       "type": "object",
       "description": "Business hours configuration for call handling (nullable)"

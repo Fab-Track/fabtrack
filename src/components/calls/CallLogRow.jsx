@@ -8,7 +8,7 @@ const STATUS_STYLES = {
   ringing: "bg-blue-100 text-blue-700 border-blue-200",
   answered: "bg-green-100 text-green-700 border-green-200",
   missed: "bg-red-100 text-red-700 border-red-200",
-  voicemail: "bg-purple-100 text-purple-700 border-purple-200",
+  voicemail: "bg-indigo-100 text-indigo-700 border-indigo-200",
   failed: "bg-red-100 text-red-700 border-red-200",
 };
 

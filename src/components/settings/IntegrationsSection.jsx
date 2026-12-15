@@ -1,12 +1,13 @@
 import React, { useState } from "react";
 import {
   Mail, Smartphone, Send, ArrowLeft, Plug, ChevronRight, ChevronDown,
-  CheckCircle2, Circle, AlertCircle, Sparkles, BookOpen, CreditCard
+  CheckCircle2, Circle, AlertCircle, Sparkles, BookOpen, CreditCard, PhoneIncoming
 } from "lucide-react";
 import GmailSenderSection from "./GmailSenderSection";
 import ResendEmailSection from "./ResendEmailSection";
 import PhoneNumbersTable from "./PhoneNumbersTable";
 import ProjectBlueSection from "./ProjectBlueSection";
+import VoicemailSection from "./VoicemailSection";
 import ConversationEmailSection from "./ConversationEmailSection";
 import QuickBooksSection from "./QuickBooksSection";
 import StripeSettingsSection from "./StripeSettingsSection";
@@ -41,6 +42,17 @@ const INTEGRATIONS = [
     iconColor: "text-green-600",
     description: "Assign your shop's phone numbers to team members for outgoing SMS and track usage per employee.",
     component: PhoneNumbersTable,
+    noStatus: true,
+  },
+  {
+    id: "voicemail",
+    name: "Voicemail",
+    category: "Phone & SMS",
+    icon: PhoneIncoming,
+    iconBg: "bg-indigo-50",
+    iconColor: "text-indigo-600",
+    description: "Send unanswered calls to your own voicemail with a custom greeting and ring time, instead of the cell carrier's voicemail.",
+    component: VoicemailSection,
     noStatus: true,
   },
   {
