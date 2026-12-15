@@ -1,0 +1,76 @@
+{
+  "name": "Payment",
+  "type": "object",
+  "properties": {
+    "organization_id": {
+      "type": "string",
+      "description": "Organization ID for multi-tenant isolation"
+    },
+    "invoice_id": {
+      "type": "string",
+      "description": "Invoice this payment is applied to; more than one payment may link to the same invoice"
+    },
+    "job_id": {
+      "type": "string",
+      "description": "Job the invoice belongs to (denormalized for reporting)"
+    },
+    "customer_id": {
+      "type": "string",
+      "description": "Customer the payment came from (denormalized for reporting)"
+    },
+    "amount": {
+      "type": "number",
+      "description": "Amount received in this payment"
+    },
+    "payment_method": {
+      "type": "string",
+      "description": "How the payment was made (Check, ACH, Credit Card, Stripe, QuickBooks Online (QBO), etc.)"
+    },
+    "payment_date": {
+      "type": "string",
+      "format": "date",
+      "description": "Date the payment was received"
+    },
+    "reference_number": {
+      "type": "string",
+      "description": "Check number, transaction id or other external reference for this payment"
+    },
+    "qbo_payment_id": {
+      "type": "string",
+      "description": "QuickBooks Online Payment Id once this payment has been pushed to or read from QBO"
+    },
+    "qbo_sync_status": {
+      "type": "string",
+      "enum": [
+        "not_synced",
+        "synced",
+        "error"
+      ],
+      "default": "not_synced",
+      "description": "Result of the most recent QuickBooks sync attempt"
+    },
+    "qbo_synced_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When this payment was last successfully synced with QuickBooks"
+    }
+  },
+  "required": [
+    "invoice_id",
+    "organization_id"
+  ],
+  "rls": {
+    "create": {
+      "data.organization_id": "{{user.data.organization_id}}"
+    },
+    "read": {
+      "data.organization_id": "{{user.data.organization_id}}"
+    },
+    "update": {
+      "data.organization_id": "{{user.data.organization_id}}"
+    },
+    "delete": {
+      "data.organization_id": "{{user.data.organization_id}}"
+    }
+  }
+}

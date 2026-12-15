@@ -34,6 +34,14 @@
     "site_address": {
       "type": "string"
     },
+    "source_estimate_id": {
+      "type": "string",
+      "description": "Estimate record this invoice was created from (nullable). Header-level link so an invoice's source estimate is a one-hop lookup instead of inferring it from line-item indices."
+    },
+    "source_change_order_id": {
+      "type": "string",
+      "description": "ChangeOrder record this invoice was created from (nullable). Mirrors the change order link that invoice line items carry in _co_id."
+    },
     "service_category": {
       "type": "string",
       "enum": [
