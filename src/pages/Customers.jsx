@@ -13,7 +13,7 @@ import { Separator } from "@/components/ui/separator";
 import {
   Plus, Search, Phone, Mail, MapPin, Building2,
   DollarSign, Briefcase, TrendingUp, ArrowLeft,
-  ChevronRight, ArrowUpDown, Send, Pencil, Trash2, Edit2, Hammer
+  ChevronRight, ArrowUpDown, Send, Pencil, Trash2, Edit2, Hammer, Archive, ArchiveRestore
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -593,6 +593,7 @@ export default function Customers() {
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [showArchived, setShowArchived] = useState(false);
   const queryClient = useQueryClient();
   const orgFilter = useOrgFilter();
   const writeOrgId = useWriteOrgId();
@@ -648,6 +649,16 @@ export default function Customers() {
     },
   });
 
+  const restoreMutation = useMutation({
+    mutationFn: (id) => base44.entities.Customer.update(id, { is_archived: false, archived_at: null }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["customers"] });
+      queryClient.invalidateQueries({ queryKey: ["customers-list"] });
+      toast.success("Customer restored");
+    },
+    onError: (err) => toast.error(err?.message || "Could not restore this customer."),
+  });
+
   function toggleSelect(id) {
     setSelectedIds(prev => {
       const next = new Set(prev);
@@ -678,11 +689,12 @@ export default function Customers() {
   }, [customers, allInvoices, allJobs]);
 
   const filtered = useMemo(() => {
-    let list = customers.filter(c =>
-      c.name?.toLowerCase().includes(search.toLowerCase()) ||
-      c.company?.toLowerCase().includes(search.toLowerCase()) ||
-      c.email?.toLowerCase().includes(search.toLowerCase())
-    );
+    let list = customers.filter(c => {
+      if (showArchived ? !c.is_archived : !!c.is_archived) return false;
+      return c.name?.toLowerCase().includes(search.toLowerCase()) ||
+        c.company?.toLowerCase().includes(search.toLowerCase()) ||
+        c.email?.toLowerCase().includes(search.toLowerCase());
+    });
     if (filterType !== "all") list = list.filter(c => c.type === filterType);
     if (filterOutstanding) list = list.filter(c => (customerMetrics[c.id]?.outstanding || 0) > 0);
     list = [...list].sort((a, b) => {
@@ -691,7 +703,7 @@ export default function Customers() {
       return (a.name || "").localeCompare(b.name || "");
     });
     return list;
-  }, [customers, search, filterType, filterOutstanding, sortBy, customerMetrics]);
+  }, [customers, search, filterType, filterOutstanding, sortBy, customerMetrics, showArchived]);
 
   if (selectedCustomer) {
     return (
@@ -712,7 +724,7 @@ export default function Customers() {
       <div className="flex items-center justify-between mb-5 gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Customers</h1>
-          <p className="text-sm text-muted-foreground">{customers.length} contacts</p>
+          <p className="text-sm text-muted-foreground">{customers.filter(c => !c.is_archived).length} contacts</p>
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" onClick={() => setDialogOpen(true)}>
@@ -736,7 +748,7 @@ export default function Customers() {
       </div>
 
       {/* AR Summary Bar */}
-      <CustomerARSummaryBar customers={customers} allInvoices={allInvoices} />
+      <CustomerARSummaryBar customers={customers.filter(c => !c.is_archived)} allInvoices={allInvoices} />
 
       {/* Filters */}
       <div className="flex flex-wrap gap-2 mb-4">
@@ -758,6 +770,13 @@ export default function Customers() {
           className={`flex items-center gap-1.5 px-3 h-9 rounded-md border text-sm transition-colors ${filterOutstanding ? "bg-orange-50 border-orange-300 text-orange-700 font-medium" : "border-input text-muted-foreground hover:text-foreground"}`}
         >
           Has Outstanding Balance
+        </button>
+        <button
+          onClick={() => setShowArchived(v => !v)}
+          className={`flex items-center gap-1.5 px-3 h-9 rounded-md border text-sm transition-colors ${showArchived ? "bg-primary text-primary-foreground" : "border-input text-muted-foreground hover:text-foreground"}`}
+        >
+          <Archive className="w-3.5 h-3.5" />
+          Archived{customers.some(c => c.is_archived) ? ` (${customers.filter(c => c.is_archived).length})` : ""}
         </button>
         <button
           onClick={() => setSortBy(s => s === "outstanding" ? "name" : "outstanding")}
@@ -830,15 +849,27 @@ export default function Customers() {
                     {customer.phone && <div className="flex items-center gap-1 text-xs text-muted-foreground"><Phone className="w-3 h-3" />{formatPhoneDisplay(customer.phone)}</div>}
                     {customer.email && <div className="flex items-center gap-1 text-xs text-muted-foreground truncate"><Mail className="w-3 h-3" />{customer.email}</div>}
                   </div>
-                  <button
-                    type="button"
-                    aria-label={`Delete ${customer.name}`}
-                    title="Delete customer"
-                    className="absolute right-2 top-2 md:static md:justify-self-end p-1.5 rounded-md text-muted-foreground/60 hover:text-destructive hover:bg-destructive/10 transition-colors"
-                    onClick={(e) => { e.stopPropagation(); setDeleteTarget(customer); }}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {showArchived ? (
+                    <button
+                      type="button"
+                      aria-label={`Restore ${customer.name}`}
+                      title="Restore customer"
+                      className="absolute right-2 top-2 md:static md:justify-self-end p-1.5 rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted transition-colors"
+                      onClick={(e) => { e.stopPropagation(); restoreMutation.mutate(customer.id); }}
+                    >
+                      <ArchiveRestore className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={`Delete ${customer.name}`}
+                      title="Delete customer"
+                      className="absolute right-2 top-2 md:static md:justify-self-end p-1.5 rounded-md text-muted-foreground/60 hover:text-destructive hover:bg-destructive/10 transition-colors"
+                      onClick={(e) => { e.stopPropagation(); setDeleteTarget(customer); }}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               );
             })}

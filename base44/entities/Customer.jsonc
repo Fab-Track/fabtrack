@@ -311,6 +311,16 @@
       "type": "boolean",
       "default": false,
       "description": "Shop-wide star on this customer's conversation row in the unified Conversations timeline. Every org user sees the same stars."
+    },
+    "is_archived": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether this customer is archived. Archived customers are hidden from the Customers list (they stay available under the Archived filter) and keep every job, estimate, invoice and message."
+    },
+    "archived_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the customer was archived (nullable); cleared when the customer is restored"
     }
   },
   "required": [

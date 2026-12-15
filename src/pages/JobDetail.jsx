@@ -9,10 +9,11 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { STATUS_COLORS, getJobHealth, getHealthDot } from "@/lib/jobHelpers";
 import { getBoardForJob } from "@/lib/pipelineHelpers";
-import { ArrowLeft, Send, MoreHorizontal, Trash2, Pencil } from "lucide-react";
+import { ArrowLeft, Send, MoreHorizontal, Trash2, Pencil, Archive } from "lucide-react";
 import JobCustomerPanel from "@/components/jobs/JobCustomerPanel";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import DeleteJobModal from "@/components/jobs/DeleteJobModal";
+import ArchiveCustomerDialog from "@/components/customers/ArchiveCustomerDialog";
 
 import { Link, useSearchParams, useNavigate } from "react-router-dom";
 import JobOverviewTab from "@/components/jobs/JobOverviewTab";
@@ -42,6 +43,7 @@ export default function JobDetail() {
   const [activeTab, setActiveTab] = useState(searchParams.get("tab") || "overview");
   const [composerOpen, setComposerOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [archiveCustomerOpen, setArchiveCustomerOpen] = useState(false);
   const navigate = useNavigate();
   const fromParam = searchParams.get("from");
   const fromSchedule = fromParam === "schedule";
@@ -162,7 +164,7 @@ export default function JobDetail() {
                 <Send className="w-3.5 h-3.5" /> Send Message
               </Button>
             )}
-            {canDeleteJob && (
+            {(canDeleteJob || job.customer_id) && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" size="icon" className="h-9 w-9 shrink-0">
@@ -170,12 +172,19 @@ export default function JobDetail() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    className="text-destructive focus:text-destructive"
-                    onClick={() => setDeleteOpen(true)}
-                  >
-                    <Trash2 className="w-4 h-4 mr-2" /> Delete Job
-                  </DropdownMenuItem>
+                  {job.customer_id && (
+                    <DropdownMenuItem onClick={() => setArchiveCustomerOpen(true)}>
+                      <Archive className="w-4 h-4 mr-2" /> Archive Customer
+                    </DropdownMenuItem>
+                  )}
+                  {canDeleteJob && (
+                    <DropdownMenuItem
+                      className="text-destructive focus:text-destructive"
+                      onClick={() => setDeleteOpen(true)}
+                    >
+                      <Trash2 className="w-4 h-4 mr-2" /> Delete Job
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
@@ -255,6 +264,12 @@ export default function JobDetail() {
         onClose={() => setDeleteOpen(false)}
         job={job}
         onDeleted={() => navigate(`/jobs?board=${returnBoard}`)}
+      />
+
+      <ArchiveCustomerDialog
+        customer={{ id: job.customer_id, name: job.customer_name }}
+        open={archiveCustomerOpen}
+        onOpenChange={setArchiveCustomerOpen}
       />
     </div>
   );
