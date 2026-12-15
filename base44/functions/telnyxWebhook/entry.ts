@@ -93,10 +93,6 @@ export default async function (req) {
         await handleCallHangup({ payload });
         break;
 
-      case eventType === "call.speak.ended":
-        await handleSpeakEnded({ payload });
-        break;
-
       case eventType === "call.recording.saved":
         await handleRecordingSaved({ payload });
         break;
@@ -815,7 +811,9 @@ async function takeOverForVoicemail(inLog) {
   }
   console.log("voicemail: leg already answered, greeting sent", { inboundLeg });
   await base44.asServiceRole.entities.CallLog.update(inLog.id, { status: "voicemail" });
-  // Recording starts on call.speak.ended (handleSpeakEnded matches by the voicemail status).
+  // The answer was refused because the leg was already up, so no call.answered will arrive to
+  // start the recording: record here on the same leg.
+  await startVoicemailRecording(inboundLeg, inLog);
 }
 
 // The transfer's cancellation and this answer can cross in flight, so one short retry before we
@@ -836,41 +834,30 @@ async function answerInboundLeg(inboundLeg, clientState) {
   return res;
 }
 
-// Speak the greeting; recording starts when it finishes (handleSpeakEnded), so the saved audio is
-// just the caller's message. Status stays "voicemail" and answered_at is never set, so the call is
-// not logged as answered and gets no missed-call text-back.
+// Record FIRST, then speak, both on the leg from the answered event. Recording must never wait on
+// a later event: if the greeting fails or speak.ended never arrives, the message is still captured.
+// The greeting ends up at the head of the audio, which is fine. Status stays "voicemail" and
+// answered_at is never set, so the call is not logged as answered and gets no missed-call text-back.
 async function startGreetingAndRecording(inLog) {
   const profile = await loadCommsProfile(inLog.organization_id);
   await base44.asServiceRole.entities.CallLog.update(inLog.id, { status: "voicemail" });
+
+  const ccid = inLog.call_control_id;
+  const greeting = await voicemailGreeting(profile, inLog.organization_id);
+  await startVoicemailRecording(ccid, inLog);   // logs its own request + response
 
   const clientState = b64Encode(JSON.stringify({
     purpose: "inbound_voicemail",
     call_log_id: inLog.id,
     organization_id: inLog.organization_id,
   }));
-  const spoke = await telnyx("POST", `/calls/${inLog.call_control_id}/actions/speak`, {
-    payload: await voicemailGreeting(profile, inLog.organization_id),
+  const spoke = await telnyx("POST", `/calls/${ccid}/actions/speak`, {
+    payload: greeting,
     voice: "female", language: "en-US",
     client_state: clientState,
   }).catch(() => ({ ok: false }));
 
-  console.log("voicemail: greeting speak", {
-    ccid: inLog.call_control_id, ok: spoke?.ok, status: spoke?.status ?? null,
-  });
-  // No greeting means no call.speak.ended, so record straight away to keep the caller's message.
-  if (spoke?.ok === false) await startVoicemailRecording(inLog.call_control_id, inLog);
-}
-
-// The greeting finished on the voicemail leg -> start recording the caller's message.
-async function handleSpeakEnded({ payload }) {
-  const state = decodeClientState(payload.client_state);
-  const log = await findCallLogByControlId(payload.call_control_id);
-  console.log("voicemail: speak ended", {
-    ccid: payload.call_control_id, purpose: state?.purpose || null, status: log?.status || null,
-  });
-  if (!log || log.ended_at) return;
-  if (state?.purpose !== "inbound_voicemail" && log.status !== "voicemail") return;
-  await startVoicemailRecording(payload.call_control_id, log);
+  console.log("voicemail: greeting speak", { ccid, ok: spoke?.ok, status: spoke?.status ?? null });
 }
 
 // record_start on the answered inbound leg. Request and response are logged both ways so the next
@@ -879,18 +866,21 @@ async function startVoicemailRecording(ccid, log) {
   const body = { format: "mp3", channels: "single", play_beep: true, max_length: 120 };
   console.log("voicemail: record_start request", { ccid, call_log_id: log?.id || null, body });
 
-  let res = await telnyx("POST", `/calls/${ccid}/actions/record_start`, body)
-    .catch((e) => ({ ok: false, status: null, body: String(e) }));
-  console.log("voicemail: record_start response", {
-    ccid, ok: res?.ok, status: res?.status ?? null, body: res?.body ?? null,
-  });
-
-  if (res?.ok === false) {                 // the leg can still be settling right after speaking
-    await new Promise((r) => setTimeout(r, 400));
+  // The leg can still be settling in Telnyx's view the instant call.answered arrives, so retry a
+  // couple of times before giving up. Every attempt logs its status and body.
+  let res = null;
+  for (const [attempt, delayMs] of [[1, 0], [2, 600], [3, 1500]]) {
+    if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
     res = await telnyx("POST", `/calls/${ccid}/actions/record_start`, body)
       .catch((e) => ({ ok: false, status: null, body: String(e) }));
-    console.log("voicemail: record_start retry", {
+    console.log(`voicemail: record_start attempt ${attempt}`, {
       ccid, ok: res?.ok, status: res?.status ?? null, body: res?.body ?? null,
+    });
+    if (res?.ok) break;
+  }
+  if (res?.ok === false) {
+    console.error("voicemail: record_start failed on every attempt", {
+      ccid, status: res?.status ?? null, body: res?.body ?? null,
     });
   }
   return res;
