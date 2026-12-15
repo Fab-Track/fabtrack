@@ -9,6 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Link } from "react-router-dom";
 import { format, parseISO, isValid, isPast } from "date-fns";
 import { FileText, Receipt, FileDiff, DollarSign, AlertCircle, Eye, CreditCard } from "lucide-react";
+import { fetchAllPaged } from "@/lib/paginate";
 
 const fmt = (n) => `$${(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
 
@@ -46,8 +47,7 @@ export default function CustomerTransactionsTab({ customer, allInvoices, allJobs
     queryKey: ["customer-estimates", customer.id],
     queryFn: async () => {
       if (!jobIds.length) return [];
-      const results = await Promise.all(jobIds.map(id => base44.entities.Estimate.filter({ job_id: id })));
-      return results.flat();
+      return fetchAllPaged(base44.entities.Estimate, { job_id: { $in: jobIds } }, { sort: "-created_date" });
     },
     enabled: jobIds.length > 0,
   });
@@ -56,8 +56,7 @@ export default function CustomerTransactionsTab({ customer, allInvoices, allJobs
     queryKey: ["customer-cos", customer.id],
     queryFn: async () => {
       if (!jobIds.length) return [];
-      const results = await Promise.all(jobIds.map(id => base44.entities.ChangeOrder.filter({ job_id: id })));
-      return results.flat();
+      return fetchAllPaged(base44.entities.ChangeOrder, { job_id: { $in: jobIds } }, { sort: "-created_date" });
     },
     enabled: jobIds.length > 0,
   });
@@ -75,8 +74,7 @@ export default function CustomerTransactionsTab({ customer, allInvoices, allJobs
     queryKey: ["customer-payments", customer.id, invoiceIds],
     queryFn: async () => {
       if (!invoiceIds.length) return [];
-      const page = await base44.entities.Payment.filter({ invoice_id: { $in: invoiceIds } }, { limit: 500 });
-      return page.items || [];
+      return fetchAllPaged(base44.entities.Payment, { invoice_id: { $in: invoiceIds } }, { sort: "-payment_date" });
     },
     enabled: invoiceIds.length > 0,
   });
@@ -93,6 +91,15 @@ export default function CustomerTransactionsTab({ customer, allInvoices, allJobs
     customerJobs.forEach(j => { m[j.id] = j; });
     return m;
   }, [customerJobs]);
+
+  const estMap = useMemo(() => {
+    const m = {};
+    allEstimates.forEach(e => { m[e.id] = e; });
+    return m;
+  }, [allEstimates]);
+
+  const estDocNumber = (est) =>
+    est.estimate_number || (est.job_number ? `EST-${est.job_number}` : `EST-${est.id.slice(-6).toUpperCase()}`);
 
   // Build unified transaction rows
   const rows = useMemo(() => {
@@ -111,6 +118,7 @@ export default function CustomerTransactionsTab({ customer, allInvoices, allJobs
         balance: est.status === "Approved" ? 0 : est.total || 0,
         status: est.status === "Rejected" ? "Declined" : est.status,
         date: est.approved_date || est.created_date || "",
+        linked: null,
         raw: est,
       });
     });
@@ -129,6 +137,11 @@ export default function CustomerTransactionsTab({ customer, allInvoices, allJobs
         balance: inv.balance_due || (inv.status === "Paid" ? 0 : (inv.total || 0) - (inv.amount_paid || 0)),
         status,
         date: inv.issued_date || inv.created_date || "",
+        linked: (() => {
+          const srcEst = inv.source_estimate_id ? estMap[inv.source_estimate_id] : null;
+          if (!srcEst) return null;
+          return { label: estDocNumber(srcEst), to: `/jobs/${srcEst.job_id}/estimates/${srcEst.id}` };
+        })(),
         raw: inv,
       });
     });
@@ -147,6 +160,9 @@ export default function CustomerTransactionsTab({ customer, allInvoices, allJobs
         balance: 0,
         status: "Closed",
         date: pay.payment_date || pay.created_date || "",
+        linked: inv
+          ? { label: inv.invoice_number || `INV-${inv.id.slice(-6).toUpperCase()}`, to: `/jobs/${inv.job_id || pay.job_id}` }
+          : null,
         raw: pay,
       });
     });
@@ -164,12 +180,13 @@ export default function CustomerTransactionsTab({ customer, allInvoices, allJobs
         balance: co.status === "Approved" ? 0 : co.cost_impact || 0,
         status: co.status === "Rejected" ? "Declined" : co.status,
         date: co.created_date || "",
+        linked: null,
         raw: co,
       });
     });
 
     return list.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-  }, [allEstimates, customerInvoices, allChangeOrders, customerPayments, invoiceMap, jobMap]);
+  }, [allEstimates, customerInvoices, allChangeOrders, customerPayments, invoiceMap, jobMap, estMap]);
 
   // Financial summary
   const openBalance = useMemo(() =>
@@ -261,11 +278,12 @@ export default function CustomerTransactionsTab({ customer, allInvoices, allJobs
       <Card>
         <CardContent className="p-0 overflow-x-auto">
           {/* Header */}
-          <div className="hidden md:grid grid-cols-[1fr_90px_110px_1.2fr_1.5fr_90px_90px_100px_80px] gap-2 px-4 py-2 border-b bg-muted/30 text-xs font-medium text-muted-foreground">
+          <div className="hidden md:grid grid-cols-[90px_78px_104px_1fr_118px_1.3fr_88px_84px_92px_56px] gap-2 px-4 py-2 border-b bg-muted/30 text-xs font-medium text-muted-foreground">
             <span>Date</span>
             <span>Type</span>
             <span>Doc #</span>
             <span>Job</span>
+            <span>Linked to</span>
             <span>Description</span>
             <span className="text-right">Amount</span>
             <span className="text-right">Balance</span>
@@ -281,7 +299,7 @@ export default function CustomerTransactionsTab({ customer, allInvoices, allJobs
                 const Icon = TYPE_ICON[row.type] || FileText;
                 const dateStr = row.date && isValid(parseISO(row.date)) ? format(parseISO(row.date), "MMM d, yyyy") : "—";
                 return (
-                  <div key={row.id} className="grid md:grid-cols-[1fr_90px_110px_1.2fr_1.5fr_90px_90px_100px_80px] gap-2 px-4 py-3 items-center hover:bg-muted/20 text-sm">
+                  <div key={row.id} className="grid md:grid-cols-[90px_78px_104px_1fr_118px_1.3fr_88px_84px_92px_56px] gap-2 px-4 py-3 items-center hover:bg-muted/20 text-sm">
                     <span className="text-xs text-muted-foreground">{dateStr}</span>
                     <span className="flex items-center gap-1 text-xs text-muted-foreground">
                       <Icon className="w-3.5 h-3.5" />
@@ -293,6 +311,13 @@ export default function CustomerTransactionsTab({ customer, allInvoices, allJobs
                         <Link to={`/jobs/${row.jobId}`} className="text-blue-600 hover:underline text-xs truncate">{row.jobName}</Link>
                       ) : (
                         <span className="text-xs text-muted-foreground">{row.jobName}</span>
+                      )}
+                    </span>
+                    <span className="text-xs truncate">
+                      {row.linked ? (
+                        <Link to={row.linked.to} className="text-blue-600 hover:underline font-mono">{row.linked.label}</Link>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
                       )}
                     </span>
                     <span className="text-xs text-muted-foreground truncate">{row.description}</span>

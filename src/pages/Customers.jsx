@@ -28,6 +28,7 @@ import { toast } from "sonner";
 import { format, parseISO, isValid } from "date-fns";
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { STATUS_COLORS } from "@/lib/jobHelpers";
+import { fetchAllPaged } from "@/lib/paginate";
 import OutstandingAgingCard from "@/components/customers/OutstandingAgingCard";
 import CustomerFollowUpsCard from "@/components/customers/CustomerFollowUpsCard";
 import PaymentBehaviorCard from "@/components/customers/PaymentBehaviorCard";
@@ -620,12 +621,12 @@ export default function Customers() {
 
   const { data: allJobs = [] } = useQuery({
     queryKey: ["jobs", orgFilter],
-    queryFn: () => base44.entities.Job.filter(orgFilter, "-created_date", 500),
+    queryFn: () => fetchAllPaged(base44.entities.Job, orgFilter, { sort: "-created_date" }),
   });
 
   const { data: allInvoices = [] } = useQuery({
     queryKey: ["invoices-global", orgFilter],
-    queryFn: () => base44.entities.Invoice.filter(orgFilter, "-created_date", 500),
+    queryFn: () => fetchAllPaged(base44.entities.Invoice, orgFilter, { sort: "-created_date" }),
   });
 
   const deleteMutation = useMutation({
