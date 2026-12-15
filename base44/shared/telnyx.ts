@@ -52,6 +52,25 @@ export async function telnyx(method, path, body, { apiKey, timeoutMs = 15000 } =
   return { ok: res.ok, status: res.status, body: parsed };
 }
 
+// A recording's download URL is a pre-signed link that expires after 10 minutes, so it can never be
+// trusted from storage: resolve a fresh one whenever the audio is played or first attached.
+export async function recordingDownloadUrl({ recordingId, sessionId } = {}) {
+  let id = recordingId;
+  if (!id && sessionId) {
+    const list = await telnyx("GET", `/recordings?filter[call_session_id]=${encodeURIComponent(sessionId)}`);
+    const rows = (list.body?.data || []).filter((r) => r.status === "completed");
+    rows.sort((a, b) => String(b.recording_started_at || "").localeCompare(String(a.recording_started_at || "")));
+    id = rows[0]?.id;
+  }
+  if (!id) return null;
+  const detail = await telnyx("GET", `/recordings/${id}`);
+  const data = detail.body?.data || {};
+  return {
+    url: data.download_urls?.mp3 || data.download_urls?.wav || null,
+    durationSeconds: data.duration_millis ? Math.round(data.duration_millis / 1000) : 0,
+  };
+}
+
 // Find the thread for (org, sending number, contact phone) or create it.
 // incrementUnread is true for inbound traffic only.
 export async function findOrCreateConversation(base44, {

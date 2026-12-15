@@ -17,7 +17,7 @@
 // isolation is enforced by resolving organization_id from the number and scoping to it.
 
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
-import { normalizeE164, rowsOf, json, b64Encode, b64Decode, telnyx, findOrCreateConversation } from '../../shared/telnyx.ts';
+import { normalizeE164, rowsOf, json, b64Encode, b64Decode, telnyx, recordingDownloadUrl, findOrCreateConversation } from '../../shared/telnyx.ts';
 import { ensureValidToken, buildRawEmail, sendGmailMessage } from '../../shared/gmail.js';
 
 const TELNYX_API = "https://api.telnyx.com/v2";
@@ -58,6 +58,12 @@ export default async function (req) {
   try {
     const resolved = await resolveShop(eventType, payload);
     if (!resolved) {
+      // A saved recording is matched to its CallLog by session id, not by the number, so it must
+      // still be handled when the number lookup comes up empty — otherwise the URL is never written.
+      if (eventType === "call.recording.saved") {
+        await handleRecordingSaved({ payload });
+        return json({ status: "ok", matched_by: "session" }, 200);
+      }
       // Not a number we own -> ack 200 so Telnyx stops retrying.
       return json({ status: "ignored", reason: "no matching number" }, 200);
     }
@@ -519,27 +525,66 @@ async function handleCallHangup({ payload }) {
 // ---------------------------------------------------------------------------
 async function handleRecordingSaved({ payload }) {
   const url = payload.recording_urls?.mp3 || payload.public_recording_urls?.mp3 || null;
-  // The saved event can report the destination leg's control id, so fall back to the session.
-  const log = await findCallLogByControlId(payload.call_control_id)
-    || await findInboundLogBySession(payload.call_session_id);
+  const ccid = payload.call_control_id;
+  const session = payload.call_session_id;
   console.log("recording.saved", {
-    ccid: payload.call_control_id,
-    session: payload.call_session_id,
+    recording_id: payload.recording_id || null,
+    ccid,
+    session,
     url,
-    matched_log: log?.id || null,
-    status: log?.status || null,
   });
-  if (!log) return;
 
-  const patch = { recording_url: url };
+  // Session id FIRST: the inbound transfer flow leaves several legs that share the session but
+  // carry different call_control_ids. The CallLog keeps the ORIGINAL inbound leg's id, while
+  // record_start runs on the voicemail leg — so a control-id match alone misses every time.
+  let log = await findLogBySession(session);
+  let matchedBy = log ? "session" : null;
+  if (!log) {
+    log = await findCallLogByControlId(ccid);
+    matchedBy = log ? "control_id" : null;
+  }
+  if (!log) {
+    console.log("recording.saved: no match", { recording_id: payload.recording_id || null, ccid, session });
+    return;
+  }
+
+  // The payload's URLs are pre-signed and expire in 10 minutes (and are sometimes absent), so when
+  // they are missing ask Telnyx for the recording directly. Its presence is what shows the Play
+  // control; the player itself always resolves a fresh link at playback time.
+  let finalUrl = url;
+  let secs = recordingSeconds(payload);
+  if (!finalUrl) {
+    const fetched = await recordingDownloadUrl({
+      recordingId: payload.recording_id, sessionId: session,
+    }).catch(() => null);
+    finalUrl = fetched?.url || null;
+    if (!secs) secs = fetched?.durationSeconds || 0;
+  }
+
+  // Both fields hold the URL so whichever one the UI reads finds the recording.
+  const patch = finalUrl ? { recording_url: finalUrl, voicemail_url: finalUrl } : {};
   // A voicemail's length is how long the message is, so the row can read "Voicemail · 0:23".
-  if (log.status === "voicemail") {
-    patch.voicemail_url = url;
-    const secs = secondsBetween(payload.recording_started_at, payload.recording_ended_at);
-    if (secs > 0) patch.duration_seconds = secs;
+  if (secs > 0 && (log.status === "voicemail" || !log.duration_seconds)) {
+    patch.duration_seconds = secs;
+  }
+  if (Object.keys(patch).length === 0) {
+    console.log("recording.saved: no url available", { call_log_id: log.id });
+    return;
   }
   await base44.asServiceRole.entities.CallLog.update(log.id, patch);
-  console.log("recording.saved mapped", { call_log_id: log.id, duration_seconds: patch.duration_seconds ?? null });
+  console.log("recording.saved mapped", {
+    call_log_id: log.id,
+    matched_by: matchedBy,
+    status: log.status,
+    duration_seconds: patch.duration_seconds ?? null,
+  });
+}
+
+function recordingSeconds(payload) {
+  const fromTimestamps = secondsBetween(payload.recording_started_at, payload.recording_ended_at);
+  if (fromTimestamps > 0) return fromTimestamps;
+  const millis = Number(payload.duration_millis);
+  return Number.isFinite(millis) && millis > 0 ? Math.round(millis / 1000) : 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -763,6 +808,15 @@ async function findInboundLogBySession(sessionId) {
   if (!sessionId) return null;
   const rows = rowsOf(await base44.asServiceRole.entities.CallLog.filter(
     { call_session_id: sessionId, direction: "inbound" }, { limit: 1 },
+  ));
+  return rows[0] || null;
+}
+
+// Every leg of one call shares the session id, so this finds the CallLog whichever leg answered.
+async function findLogBySession(sessionId) {
+  if (!sessionId) return null;
+  const rows = rowsOf(await base44.asServiceRole.entities.CallLog.filter(
+    { call_session_id: sessionId }, { sort: "-created_date", limit: 1 },
   ));
   return rows[0] || null;
 }

@@ -2,6 +2,7 @@ import React from "react";
 import { PhoneIncoming, PhoneOutgoing } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { formatPhoneDisplay } from "@/lib/phoneFormat";
+import VoicemailPlayer from "@/components/calls/VoicemailPlayer";
 import { format, parseISO, isValid } from "date-fns";
 
 const STATUS_STYLES = {
@@ -55,17 +56,10 @@ export default function CallLogRow({ log, customerName = null, highlight = false
 
       <div className="text-right shrink-0 space-y-0.5">
         <p className="text-xs text-muted-foreground whitespace-nowrap">{whenLabel}</p>
-        {duration && <p className="text-xs font-mono">{duration}</p>}
-        {playbackUrl && (
-          <a
-            href={playbackUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="text-xs text-accent hover:underline"
-          >
-            ▶ Play
-          </a>
-        )}
+        {log.status === "voicemail" ? (
+          <p className="text-xs font-mono">{duration ? `Voicemail · ${duration}` : "Voicemail"}</p>
+        ) : duration && <p className="text-xs font-mono">{duration}</p>}
+        {playbackUrl && <VoicemailPlayer callLogId={log.id} />}
       </div>
     </div>
   );
