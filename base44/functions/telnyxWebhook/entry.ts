@@ -306,7 +306,7 @@ async function handleInboundCall({ organization_id, phoneNumber, payload }) {
 
   // Write the CallLog in "ringing" so the UI shows a live call. Later call.* events
   // (answered/hangup/recording.saved) update this row — match by call_control_id.
-  await base44.asServiceRole.entities.CallLog.create({
+  const callLog = await base44.asServiceRole.entities.CallLog.create({
     organization_id,
     conversation_id: conversation.id,
     customer_id: match?.customer_id || null,
@@ -328,22 +328,30 @@ async function handleInboundCall({ organization_id, phoneNumber, payload }) {
   // (True simultaneous ring across multiple numbers is a later enhancement — forward to the first.)
   //
   // timeout_secs stops ringing the cell BEFORE its carrier voicemail picks up, so FabTrack can
-  // take the caller to its own voicemail instead of bridging them into the carrier's. On timeout
-  // Telnyx hangs up only the forward leg and leaves the inbound leg active for further commands.
-  // target_leg_client_state tags the forward leg so its hangup tells us which inbound call to
-  // voicemail (see handleCallHangup).
+  // take the caller to its own voicemail instead of bridging them into the carrier's. When the
+  // transfer is not answered, Telnyx cancels the destination leg (CANCEL/487) and leaves the
+  // original call active in ringback for further commands — that hangup is our voicemail trigger
+  // (see handleForwardNoAnswer). Both client_state fields carry the same payload so the trigger
+  // matches whichever leg Telnyx reports the cancellation on.
   const profile = await loadCommsProfile(organization_id);
   const ringSecs = Number(profile?.voicemail_ring_seconds) || 15;
+  const forwardState = b64Encode(JSON.stringify({
+    purpose: "inbound_transfer",
+    inbound_leg: payload.call_control_id,
+    organization_id,
+    call_log_id: callLog.id,
+  }));
+  // Mark the forward BEFORE issuing it: Telnyx bridges the caller to ringback immediately, and
+  // this flag is what tells a ringback bridge apart from a real pickup (see handleCallBridged).
+  await base44.asServiceRole.entities.CallLog.update(callLog.id, { forwarded_to_e164: targets[0] });
+
   await telnyx("POST", `/calls/${payload.call_control_id}/actions/transfer`, {
     to: targets[0],
     from: phoneNumber.phone_number,
     timeout_secs: ringSecs,
-    target_leg_client_state: b64Encode(JSON.stringify({
-      purpose: "inbound_forward_legB",
-      inbound_leg: payload.call_control_id,
-    })),
+    client_state: forwardState,
+    target_leg_client_state: forwardState,
   });
-  await updateCallLogByControlId(payload.call_control_id, { forwarded_to_e164: targets[0] });
 }
 
 // ---------------------------------------------------------------------------
@@ -353,9 +361,15 @@ async function handleInboundCall({ organization_id, phoneNumber, payload }) {
 // ---------------------------------------------------------------------------
 async function handleCallAnswered({ payload }) {
   const state = decodeClientState(payload.client_state);
-  if (!state) return;
 
-  if (state.purpose === "click_to_call_legA") {           // employee answered -> confirm human
+  if (state?.purpose === "inbound_voicemail") {           // inbound leg answered for voicemail
+    const log = await findCallLogByControlId(payload.call_control_id)
+      || (state.call_log_id ? await base44.asServiceRole.entities.CallLog.get(state.call_log_id).catch(() => null) : null);
+    if (!log || log.ended_at || log.answered_at) return;  // caller gone / real pickup -> nothing
+    await startGreetingAndRecording(log);
+    return;
+  }
+  if (state?.purpose === "click_to_call_legA") {          // employee answered -> confirm human
     await telnyx("POST", `/calls/${payload.call_control_id}/actions/gather_using_speak`, {
       payload: `Call with ${state.customer_name || "your customer"}. Press 1 to connect, or hang up to cancel.`,
       voice: "female", language: "en-US",
@@ -364,7 +378,7 @@ async function handleCallAnswered({ payload }) {
     });
     return;
   }
-  if (state.purpose === "click_to_call_legB") {           // customer answered -> record? -> bridge
+  if (state?.purpose === "click_to_call_legB") {          // customer answered -> record? -> bridge
     if (state.record && state.recording_announcement_text) {
       await telnyx("POST", `/calls/${payload.call_control_id}/actions/speak`,
         { payload: state.recording_announcement_text, voice: "female", language: "en-US" });
@@ -381,16 +395,38 @@ async function handleCallAnswered({ payload }) {
       { status: "answered", answered_at: new Date().toISOString() });
     return;
   }
+
+  // Inbound forward: the transfer's destination leg answered, so a human picked up the cell.
+  await markForwardAnswered({ payload, state });
 }
 
-// A transfer/bridge completed — mark the call answered so it isn't recorded as missed.
+// The transfer's destination leg answered: a human picked up the shop cell. That leg has no
+// CallLog of its own, so it is matched to the inbound call by its tagged state or session id.
+// This is the ONLY thing that marks a forwarded call answered — a ringback bridge must not.
+async function markForwardAnswered({ payload, state }) {
+  const ccid = payload.call_control_id;
+  if (await findCallLogByControlId(ccid)) return;          // one of our own legs
+  let inLog = (state?.inbound_leg && state.inbound_leg !== ccid)
+    ? await findCallLogByControlId(state.inbound_leg)
+    : null;
+  if (!inLog) inLog = await findInboundLogBySession(payload.call_session_id);
+  if (!inLog || inLog.answered_at || inLog.ended_at) return;
+  await base44.asServiceRole.entities.CallLog.update(inLog.id, {
+    status: "answered", answered_at: new Date().toISOString(),
+  });
+}
+
+// A bridge completed. For a forwarded inbound call Telnyx bridges the caller to ringback the
+// moment the transfer is issued (measured: ~3s in, before the cell ever rings), so a bridge is
+// NOT proof a human picked up — that is marked when the destination leg answers
+// (markForwardAnswered). Every other bridge keeps its answered signal.
 async function handleCallBridged({ payload }) {
   const log = await findCallLogByControlId(payload.call_control_id);
-  if (log && !log.answered_at) {
-    await base44.asServiceRole.entities.CallLog.update(log.id, {
-      status: "answered", answered_at: new Date().toISOString(),
-    });
-  }
+  if (!log || log.answered_at) return;
+  if (log.forwarded_to_e164) return;
+  await base44.asServiceRole.entities.CallLog.update(log.id, {
+    status: "answered", answered_at: new Date().toISOString(),
+  });
 }
 
 // Employee pressed a digit (or the gather timed out) on Leg A.
@@ -435,16 +471,9 @@ async function handleCallHangup({ payload }) {
     }
   }
 
-  // A forward leg dropped before bridging (ring timeout, busy, rejected) -> nobody answered the
-  // cell. Take the caller to FabTrack's own voicemail when it's on; when it's off, end the
-  // inbound leg so its hangup logs the call missed and runs the text-back.
-  if (state?.purpose === "inbound_forward_legB" && state.inbound_leg) {
-    const inLog = await findCallLogByControlId(state.inbound_leg);
-    if (inLog && !inLog.answered_at) {
-      await startVoicemail({ inboundLeg: state.inbound_leg, inLog });
-    }
-    return;
-  }
+  // Inbound forwarding: the transfer's destination leg dropped without an answer, so nobody
+  // picked up the cell while the caller is still on the line in ringback.
+  if (await handleForwardNoAnswer({ payload, state })) return;
 
   const log = await findCallLogByControlId(ccid)
     || (state?.legA_call_control_id ? await findCallLogByControlId(state.legA_call_control_id) : null);
@@ -675,44 +704,140 @@ async function loadCommsProfile(organization_id) {
   return rows[0] || null;
 }
 
-const DEFAULT_VOICEMAIL_GREETING =
-  "You've reached High Country Metal Works. We're sorry we missed you — please leave your name, number, and a short message after the tone.";
+// ---------------------------------------------------------------------------
+// Inbound forwarding: transfer not answered -> FabTrack voicemail
+// ---------------------------------------------------------------------------
+// The inbound transfer cancels its destination leg (CANCEL/487) at timeout_secs and leaves the
+// original call active in ringback, so this hangup is the signal to take over. Three shapes are
+// covered, because the exact one Telnyx reports can vary by leg:
+//   1. destination hangup tagged with our client_state (inbound_transfer / inbound_forward_legB)
+//   2. destination hangup with no usable state -> match the inbound call by call_session_id
+//   3. anything else -> ignore (our own legs fall through to normal hangup handling)
+// Returns true when it handled the event (the caller is no longer waiting in ringback).
+async function handleForwardNoAnswer({ payload, state }) {
+  const ccid = payload.call_control_id;
 
-// The cell never picked up before carrier voicemail could: answer the inbound leg and take the
-// caller to FabTrack's own voicemail. The recording lands on this same inbound CallLog
-// (handleRecordingSaved matches by call_control_id), so its Play link works.
-// Voicemail records regardless of CommsProfile.recording_enabled — that flag is for live calls.
-async function startVoicemail({ inboundLeg, inLog }) {
+  // Click-to-call legs have their own teardown path.
+  if (state?.purpose === "click_to_call_legA" || state?.purpose === "click_to_call_legB") return false;
+
+  const forwardLeg =
+    (state?.purpose === "inbound_transfer" || state?.purpose === "inbound_forward_legB") &&
+    !!state.inbound_leg && state.inbound_leg !== ccid;
+
+  let inLog = forwardLeg ? await findCallLogByControlId(state.inbound_leg) : null;
+  if (!inLog) {
+    // Only an untracked leg can be the transfer destination; our own legs keep normal handling.
+    if (await findCallLogByControlId(ccid)) return false;
+    inLog = await findInboundLogBySession(payload.call_session_id);
+  }
+  if (!inLog) return false;
+
+  // A real pickup, an earlier voicemail, or a caller who already hung up -> nothing to do.
+  if (inLog.answered_at || inLog.ended_at || ["answered", "voicemail"].includes(inLog.status)) {
+    return true;
+  }
+
+  await takeOverForVoicemail(inLog);
+  return true;
+}
+
+async function findInboundLogBySession(sessionId) {
+  if (!sessionId) return null;
+  const rows = rowsOf(await base44.asServiceRole.entities.CallLog.filter(
+    { call_session_id: sessionId, direction: "inbound" }, { limit: 1 },
+  ));
+  return rows[0] || null;
+}
+
+// Answer the still-ringing inbound leg and hand it to voicemail. The greeting and recording start
+// on its call.answered (tagged inbound_voicemail), so nothing is spoken before the leg is
+// confirmed answered. The recording lands on this same inbound CallLog (handleRecordingSaved
+// matches by call_control_id), so its Play link works. Voicemail records regardless of
+// CommsProfile.recording_enabled — that flag is for live calls.
+async function takeOverForVoicemail(inLog) {
+  const inboundLeg = inLog.call_control_id;
   const profile = await loadCommsProfile(inLog.organization_id);
 
-  // Voicemail off -> keep the previous behavior: hang up, the inbound hangup logs it missed.
+  // Voicemail off -> end the call rather than leave the caller in ringback. The inbound hangup
+  // logs it missed and runs the text-back.
   if (profile?.voicemail_enabled === false) {
     await telnyx("POST", `/calls/${inboundLeg}/actions/hangup`, {}).catch(() => {});
     return;
   }
 
-  // A human answered, another forward leg already started voicemail, or the caller hung up
-  // while the cell was ringing -> nothing to do.
-  if (inLog.answered_at || ["voicemail", "answered"].includes(inLog.status) || inLog.ended_at) return;
+  const clientState = b64Encode(JSON.stringify({
+    purpose: "inbound_voicemail",
+    call_log_id: inLog.id,
+    organization_id: inLog.organization_id,
+  }));
 
-  const greeting = (profile?.voicemail_greeting_text || "").trim() || DEFAULT_VOICEMAIL_GREETING;
+  const answered = await answerInboundLeg(inboundLeg, clientState);
 
-  // Answer the inbound leg so we can talk to the caller. The transfer already answered it in the
-  // normal case, so this can come back "already answered" — not a failure. The greeting below is
-  // the real liveness check: if the leg is gone, speak fails and we leave the call missed.
-  await telnyx("POST", `/calls/${inboundLeg}/actions/answer`, {}).catch(() => ({ ok: false }));
+  if (answered?.ok !== false) {
+    // Claim the call now so a late hangup still closes it as voicemail, not missed.
+    await base44.asServiceRole.entities.CallLog.update(inLog.id, { status: "voicemail" });
+    return;
+  }
 
-  const spoken = await telnyx("POST", `/calls/${inboundLeg}/actions/speak`, {
-    payload: greeting, voice: "female", language: "en-US",
+  // Answer rejected: either the transfer already answered the leg (its call.answered fired
+  // before we could tag it) or the caller is gone. Speaking is the test — if that fails too,
+  // hang up so the caller is never left in ringback.
+  const spoke = await telnyx("POST", `/calls/${inboundLeg}/actions/speak`, {
+    payload: await voicemailGreeting(profile, inLog.organization_id),
+    voice: "female", language: "en-US",
   }).catch(() => ({ ok: false }));
-  if (spoken?.ok === false) return;
-
-  // Claim the call first so a second forward leg can't start a second voicemail.
+  if (spoke?.ok === false) {
+    console.error("voicemail: answer and speak both failed, hanging up", { inboundLeg });
+    await telnyx("POST", `/calls/${inboundLeg}/actions/hangup`, {}).catch(() => {});
+    return;
+  }
+  console.log("voicemail: leg already answered, greeting + record_start", { inboundLeg });
   await base44.asServiceRole.entities.CallLog.update(inLog.id, { status: "voicemail" });
-
   await telnyx("POST", `/calls/${inboundLeg}/actions/record_start`, {
     format: "mp3", channels: "single",
   }).catch(() => {});
+}
+
+// The transfer's cancellation and this answer can cross in flight, so one short retry before we
+// give up on the leg.
+async function answerInboundLeg(inboundLeg, clientState) {
+  let res = await telnyx("POST", `/calls/${inboundLeg}/actions/answer`, { client_state: clientState })
+    .catch(() => ({ ok: false }));
+  if (res?.ok === false) {
+    await new Promise((r) => setTimeout(r, 500));
+    res = await telnyx("POST", `/calls/${inboundLeg}/actions/answer`, { client_state: clientState })
+      .catch(() => ({ ok: false }));
+  }
+  if (res?.ok === false) {
+    console.error("voicemail: answer failed", { inboundLeg, body: res.body });
+  } else {
+    console.log("voicemail: inbound leg answered, awaiting call.answered", { inboundLeg });
+  }
+  return res;
+}
+
+// Speak the greeting, then record. Status stays "voicemail" and answered_at is never set, so the
+// call is not logged as answered and gets no missed-call text-back.
+async function startGreetingAndRecording(inLog) {
+  const profile = await loadCommsProfile(inLog.organization_id);
+  await base44.asServiceRole.entities.CallLog.update(inLog.id, { status: "voicemail" });
+  await telnyx("POST", `/calls/${inLog.call_control_id}/actions/speak`, {
+    payload: await voicemailGreeting(profile, inLog.organization_id),
+    voice: "female", language: "en-US",
+  }).catch(() => ({}));
+  await telnyx("POST", `/calls/${inLog.call_control_id}/actions/record_start`, {
+    format: "mp3", channels: "single",
+  }).catch(() => ({}));
+}
+
+async function voicemailGreeting(profile, organization_id) {
+  const custom = (profile?.voicemail_greeting_text || "").trim();
+  if (custom) return custom;
+  const orgs = rowsOf(await base44.asServiceRole.entities.Organization.filter(
+    { id: profile?.organization_id || organization_id }, { limit: 1 },
+  ));
+  const name = orgs[0]?.name || "our shop";
+  return `You've reached ${name}. Sorry we missed you. Please leave your name, your number, and a short message after the tone.`;
 }
 
 function secondsBetween(startIso, endIso) {
