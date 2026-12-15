@@ -67,6 +67,26 @@ export default function CustomerTransactionsTab({ customer, allInvoices, allJobs
     [allInvoices, customer]
   );
 
+  const invoiceIds = useMemo(() => customerInvoices.map(i => i.id), [customerInvoices]);
+
+  // Real payment records. An invoice's paid amount is the sum of these, so the tab lists
+  // actual payments instead of one synthetic row per paid invoice.
+  const { data: customerPayments = [] } = useQuery({
+    queryKey: ["customer-payments", customer.id, invoiceIds],
+    queryFn: async () => {
+      if (!invoiceIds.length) return [];
+      const page = await base44.entities.Payment.filter({ invoice_id: { $in: invoiceIds } }, { limit: 500 });
+      return page.items || [];
+    },
+    enabled: invoiceIds.length > 0,
+  });
+
+  const invoiceMap = useMemo(() => {
+    const m = {};
+    customerInvoices.forEach(i => { m[i.id] = i; });
+    return m;
+  }, [customerInvoices]);
+
   // Build job lookup
   const jobMap = useMemo(() => {
     const m = {};
@@ -111,23 +131,24 @@ export default function CustomerTransactionsTab({ customer, allInvoices, allJobs
         date: inv.issued_date || inv.created_date || "",
         raw: inv,
       });
+    });
 
-      // Payment sub-rows for paid invoices
-      if (inv.status === "Paid" && inv.amount_paid) {
-        list.push({
-          id: `pay-${inv.id}`,
-          type: "Payment",
-          docNumber: `PMT-${inv.id.slice(-6).toUpperCase()}`,
-          jobId: inv.job_id,
-          jobName: inv.job_name || "—",
-          description: `Payment — ${inv.invoice_number || "Invoice"}`,
-          amount: inv.amount_paid,
-          balance: 0,
-          status: "Closed",
-          date: inv.paid_date || inv.updated_date || "",
-          raw: inv,
-        });
-      }
+    customerPayments.forEach(pay => {
+      const inv = invoiceMap[pay.invoice_id];
+      const job = jobMap[pay.job_id];
+      list.push({
+        id: pay.id,
+        type: "Payment",
+        docNumber: pay.reference_number || `PMT-${pay.id.slice(-6).toUpperCase()}`,
+        jobId: pay.job_id || inv?.job_id,
+        jobName: job?.job_name || inv?.job_name || "—",
+        description: `Payment — ${inv?.invoice_number || "Invoice"}`,
+        amount: pay.amount || 0,
+        balance: 0,
+        status: "Closed",
+        date: pay.payment_date || pay.created_date || "",
+        raw: pay,
+      });
     });
 
     allChangeOrders.forEach(co => {
@@ -148,7 +169,7 @@ export default function CustomerTransactionsTab({ customer, allInvoices, allJobs
     });
 
     return list.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-  }, [allEstimates, customerInvoices, allChangeOrders, jobMap]);
+  }, [allEstimates, customerInvoices, allChangeOrders, customerPayments, invoiceMap, jobMap]);
 
   // Financial summary
   const openBalance = useMemo(() =>

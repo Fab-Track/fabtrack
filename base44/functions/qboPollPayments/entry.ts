@@ -1,5 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.44';
 import { getQboContext, qboQuery, fetchQboInvoice, derivePaymentState } from '../../shared/qbo.js';
+import { recomputeInvoicePaid } from '../../shared/payments.js';
 
 export default async function(req) {
   try {
@@ -62,26 +63,19 @@ export default async function(req) {
       const state = derivePaymentState(qboInvoice);
 
       for (const inv of matches) {
+        // QuickBooks-only fields: QBO stays the source for its own status snapshot.
         const patch = {
-          amount_paid: Number(state.paid.toFixed(2)),
-          balance_due: Number(state.balance.toFixed(2)),
-          status: state.status,
           qbo_payment_status: state.status,
           qbo_balance: Number(state.balance.toFixed(2)),
           qbo_sync_token: qboInvoice.SyncToken,
         };
-        if (state.status === 'Paid' && !inv.paid_date) {
-          patch.paid_date = new Date().toISOString().split('T')[0];
-        }
         if ((state.status === 'Paid' || state.status === 'Partial') && !inv.payment_method) {
           patch.payment_method = 'QuickBooks Online (QBO)';
         }
         await base44.asServiceRole.entities.Invoice.update(inv.id, patch);
-        updated++;
 
         // ── Mirror each QBO payment onto this invoice as a Payment record ──
         // Idempotent on qbo_payment_id, so the 15-minute cadence never duplicates one.
-        // Additive only: the invoice fields written above stay the source of truth.
         for (const qboPay of paymentsByQboInvoiceId.get(qboInvoiceId) || []) {
           const existingList = await base44.asServiceRole.entities.Payment.filter({
             qbo_payment_id: qboPay.qboPaymentId,
@@ -110,6 +104,13 @@ export default async function(req) {
           }
           paymentsWritten++;
         }
+
+        // Payment records are the single source of truth for money on the invoice:
+        // amount_paid, balance_due, status and paid_date all derive from them.
+        if ((paymentsByQboInvoiceId.get(qboInvoiceId) || []).length) {
+          await recomputeInvoicePaid(base44, inv.id);
+        }
+        updated++;
       }
     }
 
