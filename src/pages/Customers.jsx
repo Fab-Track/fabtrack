@@ -24,6 +24,7 @@ import CallLogList from "@/components/calls/CallLogList";
 import MessageComposerModal from "@/components/comms/MessageComposerModal";
 import CustomerTransactionsTab from "@/components/customers/CustomerTransactionsTab";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
 import { format, parseISO, isValid } from "date-fns";
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { STATUS_COLORS } from "@/lib/jobHelpers";
@@ -37,6 +38,7 @@ import CustomerContactsDirectory from "@/components/customers/CustomerContactsDi
 import CustomerLocationsDirectory from "@/components/customers/CustomerLocationsDirectory";
 import CustomerAccountBilling from "@/components/customers/CustomerAccountBilling";
 import CustomerNotesCard from "@/components/customers/CustomerNotesCard";
+import DeleteCustomerDialog from "@/components/customers/DeleteCustomerDialog";
 import CoiBadge, { isCoiExpiringSoon } from "@/components/customers/CoiBadge";
 import { useOrgFilter, useWriteOrgId } from "@/lib/orgContext";
 import { PhoneInput } from "@/components/ui/PhoneInput";
@@ -590,6 +592,7 @@ export default function Customers() {
   const [editModeOpen, setEditModeOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [deleteConfirm, setDeleteConfirm] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const queryClient = useQueryClient();
   const orgFilter = useOrgFilter();
   const writeOrgId = useWriteOrgId();
@@ -627,14 +630,21 @@ export default function Customers() {
   const deleteMutation = useMutation({
     mutationFn: async (ids) => {
       for (const id of ids) {
-        await base44.entities.Customer.delete(id);
+        // Server-side so phone-index rows are purged and history is unlinked; it also refuses
+        // a customer that still has jobs.
+        const res = await base44.functions.invoke("deleteCustomer", { customer_id: id });
+        if (res?.data?.error) throw new Error(res.data.error);
       }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["customers"] });
+      queryClient.invalidateQueries({ queryKey: ["customers-list"] });
       setSelectedIds(new Set());
       setDeleteConfirm(false);
       setEditModeOpen(false);
+    },
+    onError: (err) => {
+      toast.error(err?.response?.data?.error || err.message || "Could not delete those customers.");
     },
   });
 
@@ -760,7 +770,7 @@ export default function Customers() {
 
       {/* Customer table */}
       <div className="bg-card border rounded-xl overflow-hidden">
-        <div className="hidden md:grid grid-cols-[2fr_1fr_1fr_1fr_1fr] gap-4 px-4 py-2.5 border-b bg-muted/30 text-xs font-medium text-muted-foreground">
+        <div className="hidden md:grid grid-cols-[2fr_1fr_1fr_1fr_1fr_2.5rem] gap-4 px-4 py-2.5 border-b bg-muted/30 text-xs font-medium text-muted-foreground">
           <span>Customer</span>
           <span>Type</span>
           <span
@@ -776,6 +786,7 @@ export default function Customers() {
             Last Job <ArrowUpDown className="w-3 h-3" />
           </span>
           <span>Contact</span>
+          <span />
         </div>
         {filtered.length === 0 && !isLoading ? (
           <p className="text-center text-muted-foreground py-12">No customers found.</p>
@@ -786,10 +797,10 @@ export default function Customers() {
               return (
                 <div
                   key={customer.id}
-                  className="grid md:grid-cols-[2fr_1fr_1fr_1fr_1fr] gap-4 px-4 py-3.5 hover:bg-muted/30 cursor-pointer items-center"
+                  className="relative grid md:grid-cols-[2fr_1fr_1fr_1fr_1fr_2.5rem] gap-4 px-4 py-3.5 hover:bg-muted/30 cursor-pointer items-center"
                   onClick={() => setSelectedCustomer(customer)}
                 >
-                  <div>
+                  <div className="pr-8 md:pr-0">
                     <p className="font-semibold text-sm flex items-center gap-1.5">
                       {customer.name}
                       {isCoiExpiringSoon(customer) && <CoiBadge customer={customer} />}
@@ -819,6 +830,15 @@ export default function Customers() {
                     {customer.phone && <div className="flex items-center gap-1 text-xs text-muted-foreground"><Phone className="w-3 h-3" />{formatPhoneDisplay(customer.phone)}</div>}
                     {customer.email && <div className="flex items-center gap-1 text-xs text-muted-foreground truncate"><Mail className="w-3 h-3" />{customer.email}</div>}
                   </div>
+                  <button
+                    type="button"
+                    aria-label={`Delete ${customer.name}`}
+                    title="Delete customer"
+                    className="absolute right-2 top-2 md:static md:justify-self-end p-1.5 rounded-md text-muted-foreground/60 hover:text-destructive hover:bg-destructive/10 transition-colors"
+                    onClick={(e) => { e.stopPropagation(); setDeleteTarget(customer); }}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
               );
             })}
@@ -907,6 +927,12 @@ export default function Customers() {
           </div>
         </SheetContent>
       </Sheet>
+
+      <DeleteCustomerDialog
+        customer={deleteTarget}
+        open={!!deleteTarget}
+        onOpenChange={(o) => { if (!o) setDeleteTarget(null); }}
+      />
     </div>
   );
 }
