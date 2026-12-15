@@ -1,6 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -153,6 +153,31 @@ export default function JobDocumentsTab({ job }) {
     queryFn: () => base44.entities.Customer.filter({ id: job.customer_id }).then(r => r[0] || null),
     enabled: !!job.customer_id,
   });
+
+  // Deep link from the job money-flow panel: ?invoice=<id> / ?change_order=<id>
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deepLinkInvoiceId = searchParams.get("invoice");
+  const deepLinkCoId = searchParams.get("change_order");
+
+  useEffect(() => {
+    if (!deepLinkInvoiceId && !deepLinkCoId) return;
+    const next = new URLSearchParams(searchParams);
+    if (deepLinkInvoiceId && invoices.length > 0) {
+      const inv = invoices.find((i) => i.id === deepLinkInvoiceId);
+      if (!inv) return;
+      next.delete("invoice");
+      setSearchParams(next, { replace: true });
+      openInvoice(inv);
+      return;
+    }
+    if (deepLinkCoId && changeOrders.length > 0) {
+      const co = changeOrders.find((c) => c.id === deepLinkCoId);
+      if (!co) return;
+      next.delete("change_order");
+      setSearchParams(next, { replace: true });
+      openCo(co);
+    }
+  }, [deepLinkInvoiceId, deepLinkCoId, invoices, changeOrders]);
 
   const approvedEstimate = estimates.find(e => e.status === "Approved");
   const approvedEstimateTotal = approvedEstimate?.total || job.estimate_total || 0;

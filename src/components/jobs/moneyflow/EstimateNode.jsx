@@ -4,8 +4,18 @@ import { formatMoney } from "@/lib/jobMoneyFlow";
 import StatusPill from "@/components/jobs/moneyflow/StatusPill";
 import InvoiceNode from "@/components/jobs/moneyflow/InvoiceNode";
 
-export default function EstimateNode({ estimate, open, onToggle, openInvoices, onToggleInvoice }) {
+export default function EstimateNode({
+  estimate,
+  open,
+  onToggle,
+  openInvoices,
+  onToggleInvoice,
+  onOpenEstimate,
+  onOpenInvoice,
+}) {
   const invoices = estimate.invoices || [];
+  const number = estimate.estimate_number || `#${(estimate.id || "").slice(-6).toUpperCase()}`;
+  const statusLine = estimate.approved_date ? `Approved ${estimate.approved_date}` : estimate.status || "Estimate";
 
   return (
     <div>
@@ -17,18 +27,19 @@ export default function EstimateNode({ estimate, open, onToggle, openInvoices, o
           <FileText className="w-4 h-4 shrink-0 text-muted-foreground" />
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-mono font-medium">{estimate.estimate_number}</span>
+              <span className="text-sm font-mono font-medium">{number}</span>
               <StatusPill status={estimate.status} />
             </div>
             <p className="text-xs text-muted-foreground truncate">
-              Approved {estimate.approved_date} · {invoices.length} invoice{invoices.length === 1 ? "" : "s"}
+              {statusLine} · {invoices.length} invoice{invoices.length === 1 ? "" : "s"}
             </p>
           </div>
         </button>
         <span className="text-sm font-semibold tabular-nums shrink-0">{formatMoney(estimate.total)}</span>
         <button
           type="button"
-          title="Opens the full estimate (wired in the build)"
+          title="Opens the full estimate"
+          onClick={() => onOpenEstimate?.(estimate)}
           className="p-1.5 rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted shrink-0"
         >
           <ArrowUpRight className="w-3.5 h-3.5" />
@@ -48,6 +59,7 @@ export default function EstimateNode({ estimate, open, onToggle, openInvoices, o
                 invoice={invoice}
                 open={openInvoices.has(invoice.id)}
                 onToggle={() => onToggleInvoice(invoice.id)}
+                onOpen={onOpenInvoice}
               />
             ))
           )}

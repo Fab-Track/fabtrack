@@ -2,7 +2,7 @@ import React from "react";
 import { ChevronRight, TrendingUp } from "lucide-react";
 import { formatMoney } from "@/lib/jobMoneyFlow";
 
-export default function MoneyFlowStrip({ totals }) {
+export default function MoneyFlowStrip({ totals, subs }) {
   const { counts, segments, notInvoiced } = totals;
 
   const tiles = [
@@ -10,28 +10,28 @@ export default function MoneyFlowStrip({ totals }) {
       key: "estimated",
       label: "Estimated",
       value: totals.estimated,
-      sub: `${counts.estimates} approved estimate${counts.estimates === 1 ? "" : "s"}`,
+      sub: subs?.estimated ?? `${counts.estimates} approved estimate${counts.estimates === 1 ? "" : "s"}`,
       tone: "text-foreground",
     },
     {
       key: "invoiced",
       label: "Invoiced",
       value: totals.invoiced,
-      sub: `${counts.invoices} invoice${counts.invoices === 1 ? "" : "s"}`,
+      sub: subs?.invoiced ?? `${counts.invoices} invoice${counts.invoices === 1 ? "" : "s"}`,
       tone: "text-foreground",
     },
     {
       key: "paid",
       label: "Paid",
       value: totals.paid,
-      sub: `${counts.payments} payment${counts.payments === 1 ? "" : "s"} received`,
+      sub: subs?.paid ?? `${counts.payments} payment${counts.payments === 1 ? "" : "s"} received`,
       tone: "text-emerald-600",
     },
     {
       key: "balance",
       label: "Balance",
       value: totals.balance,
-      sub: totals.balance > 0 ? "Still owed on invoices" : "Nothing outstanding",
+      sub: subs?.balance ?? (totals.balance > 0 ? "Still owed on invoices" : "Nothing outstanding"),
       tone: totals.balance > 0 ? "text-amber-600" : "text-emerald-600",
     },
   ];

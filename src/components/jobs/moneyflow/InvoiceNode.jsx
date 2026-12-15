@@ -4,8 +4,10 @@ import { formatMoney } from "@/lib/jobMoneyFlow";
 import StatusPill from "@/components/jobs/moneyflow/StatusPill";
 import PaymentRow from "@/components/jobs/moneyflow/PaymentRow";
 
-export default function InvoiceNode({ invoice, open, onToggle }) {
+export default function InvoiceNode({ invoice, open, onToggle, onOpen }) {
   const payments = invoice.payments || [];
+  const number = invoice.invoice_number || `#${(invoice.id || "").slice(-6).toUpperCase()}`;
+  const label = invoice.invoice_label || invoice.invoice_type || "Invoice";
 
   return (
     <div>
@@ -17,11 +19,11 @@ export default function InvoiceNode({ invoice, open, onToggle }) {
           <Receipt className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-mono">{invoice.invoice_number}</span>
+              <span className="text-sm font-mono">{number}</span>
               <StatusPill status={invoice.status} />
             </div>
             <p className="text-xs text-muted-foreground truncate">
-              {invoice.invoice_label} · {payments.length} payment{payments.length === 1 ? "" : "s"}
+              {label} · {payments.length} payment{payments.length === 1 ? "" : "s"}
             </p>
           </div>
         </button>
@@ -33,7 +35,8 @@ export default function InvoiceNode({ invoice, open, onToggle }) {
         </div>
         <button
           type="button"
-          title="Opens the full invoice (wired in the build)"
+          title="Opens the full invoice"
+          onClick={() => onOpen?.(invoice)}
           className="p-1.5 rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted shrink-0"
         >
           <ArrowUpRight className="w-3.5 h-3.5" />

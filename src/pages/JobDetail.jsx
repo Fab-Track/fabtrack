@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { useAuth } from "@/lib/AuthContext";
@@ -31,6 +31,7 @@ import CallLogList from "@/components/calls/CallLogList";
 import JobEventsList from "@/components/events/JobEventsList";
 import QueuedMessageBanner from "@/components/comms/QueuedMessageBanner";
 import MessageComposerModal from "@/components/comms/MessageComposerModal";
+import JobMoneyFlowPanel from "@/components/jobs/JobMoneyFlowPanel";
 
 export default function JobDetail() {
   const { user } = useAuth();
@@ -49,6 +50,12 @@ export default function JobDetail() {
   const fromSchedule = fromParam === "schedule";
   const boardParam = searchParams.get("board");
   const highlightNoteId = searchParams.get("note") || null;
+
+  // Keep the active tab in sync with ?tab=… so the money-flow panel can open a document.
+  useEffect(() => {
+    const tabParam = searchParams.get("tab");
+    if (tabParam && tabParam !== activeTab) setActiveTab(tabParam);
+  }, [searchParams]);
 
   const jobId = window.location.pathname.split("/jobs/")[1]?.split("?")[0];
 
@@ -196,6 +203,9 @@ export default function JobDetail() {
       {!isFabricator && !isAccountant && (
         <QueuedMessageBanner job={job} />
       )}
+
+      {/* Money flow — estimates → invoices → payments, read-only */}
+      {!isShopRole && <JobMoneyFlowPanel job={job} />}
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
