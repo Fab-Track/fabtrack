@@ -15,6 +15,8 @@ import InvoiceReviewSend from "@/components/invoices/InvoiceReviewSend";
 import { useJobDetailConfig } from "@/hooks/useJobDetailConfig";
 import ProductServiceDropdown from "@/components/estimates/ProductServiceDropdown";
 import QboSyncControl from "@/components/invoices/QboSyncControl";
+import InvoicePaymentsSection from "@/components/invoices/InvoicePaymentsSection";
+import { hasAnyRole } from "@/lib/roleHelpers";
 
 const LABEL_STYLES = {
   "Deposit Invoice (50%)":  "bg-blue-100 text-blue-800 border-blue-200",
@@ -71,6 +73,7 @@ export default function InvoiceEditor({ invoice, job, jobInvoices = [], estimate
   const [tax, setTax] = useState(prefill?.tax ?? invoice?.tax_percent ?? 0);
   const [depositModifier] = useState(prefill?.deposit_modifier || null);
   const [amountPaid, setAmountPaid] = useState(invoice?.amount_paid || 0);
+  const [invoicePayments, setInvoicePayments] = useState([]);
   const [notes, setNotes] = useState(prefill?.notes || invoice?.notes || "");
   const [internalNotes, setInternalNotes] = useState(invoice?.internal_notes || "");
   const [paymentMethod, setPaymentMethod] = useState(invoice?.payment_method || "");
@@ -140,6 +143,8 @@ export default function InvoiceEditor({ invoice, job, jobInvoices = [], estimate
   }
 
   const requiresPaymentMethod = status === "Paid" || status === "Partial";
+  const canManagePayments = hasAnyRole(currentUser, ["owner", "admin", "manager", "shop_manager", "estimator", "accountant", "payroll"]);
+  const hasRecordedPayments = invoicePayments.length > 0;
   const actorName = currentUser?.full_name || currentUser?.email || "Team Member";
   const backwardGuard = useBackwardMoveGuard(actorName);
   const [afterSaveAction, setAfterSaveAction] = useState(null); // "close" | "review"
@@ -500,7 +505,14 @@ export default function InvoiceEditor({ invoice, job, jobInvoices = [], estimate
                 </div>
                 <div className="flex items-center gap-3">
                   <Label className="w-32 text-xs shrink-0">Amount Paid</Label>
-                  <Input type="number" className="h-8 w-24 text-xs" value={amountPaid} onChange={e => setAmountPaid(parseFloat(e.target.value) || 0)} />
+                  {hasRecordedPayments ? (
+                    <span className="text-xs font-medium">
+                      ${(amountPaid || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                      <span className="text-muted-foreground font-normal"> (sum of payments)</span>
+                    </span>
+                  ) : (
+                    <Input type="number" className="h-8 w-24 text-xs" value={amountPaid} onChange={e => setAmountPaid(parseFloat(e.target.value) || 0)} />
+                  )}
                 </div>
                 {requiresPaymentMethod && (
                   <div className="flex items-center gap-3">
@@ -518,6 +530,19 @@ export default function InvoiceEditor({ invoice, job, jobInvoices = [], estimate
                       </SelectContent>
                     </Select>
                   </div>
+                )}
+                {savedInvoice?.id && (
+                  <InvoicePaymentsSection
+                    invoice={savedInvoice}
+                    canManage={canManagePayments}
+                    onPaymentsChange={(ps) => {
+                      const hadPayments = invoicePayments.length > 0;
+                      setInvoicePayments(ps);
+                      if (ps.length > 0 || hadPayments) {
+                        setAmountPaid(Number(ps.reduce((s, p) => s + Number(p.amount || 0), 0).toFixed(2)));
+                      }
+                    }}
+                  />
                 )}
               </div>
               <div className="space-y-1 text-sm">
