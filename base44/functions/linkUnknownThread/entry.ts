@@ -1,0 +1,125 @@
+// linkUnknownThread — attach a phone-number thread (messages + calls from a number with no
+// customer on file) to a Customer, either by creating one or by linking an existing record.
+// Every CommMessage / CallLog / Conversation from that number is repointed at the customer so
+// the thread shows under their name in Conversations, and the phone index is rebuilt so the
+// next inbound text or call threads automatically.
+//
+// Requires a signed-in org user; all writes are scoped to their organization_id.
+
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+import { normalizeE164, rowsOf } from '../../shared/telnyx.ts';
+import { rebuildPhoneIndex } from '../../shared/phoneIndex.ts';
+
+export default async function (req) {
+  try {
+    const base44 = createClientFromRequest(req);
+
+    const user = await base44.auth.me().catch((e) => (e.status === 401 ? null : Promise.reject(e)));
+    if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const organization_id = user.organization_id;
+    if (!organization_id) return Response.json({ error: 'No organization on this user' }, { status: 400 });
+
+    const body = await req.json().catch(() => ({}));
+    const phone = normalizeE164(body.phone);
+    if (!phone) return Response.json({ error: 'phone is required' }, { status: 400 });
+
+    let customer = null;
+
+    if (body.customer_id) {
+      customer = await base44.asServiceRole.entities.Customer.get(body.customer_id)
+        .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
+      if (!customer || customer.organization_id !== organization_id) {
+        return Response.json({ error: 'Customer not found' }, { status: 404 });
+      }
+      await ensureCustomerHasPhone(base44, customer, phone);
+      customer = await base44.asServiceRole.entities.Customer.get(customer.id);
+    } else {
+      const name = String(body.name || '').trim() || displayPhone(phone);
+      customer = await base44.asServiceRole.entities.Customer.create({
+        organization_id,
+        name,
+        phone,
+        phone_e164: phone,
+      });
+    }
+
+    // Repoint the thread's history at the customer.
+    const msgRows = rowsOf(await base44.asServiceRole.entities.CommMessage.filter({
+      organization_id,
+      customer_id: null,
+      $or: [{ from_phone: phone }, { to_phone: phone }],
+    }, { limit: 500 }));
+    if (msgRows.length) {
+      await base44.asServiceRole.entities.CommMessage.bulkUpdate(
+        msgRows.map((m) => ({ id: m.id, customer_id: customer.id, customer_name: customer.name })),
+      );
+    }
+
+    const callRows = rowsOf(await base44.asServiceRole.entities.CallLog.filter({
+      organization_id,
+      customer_id: null,
+      $or: [{ from_e164: phone }, { to_e164: phone }],
+    }, { limit: 500 }));
+    if (callRows.length) {
+      await base44.asServiceRole.entities.CallLog.bulkUpdate(
+        callRows.map((c) => ({ id: c.id, customer_id: customer.id })),
+      );
+    }
+
+    const convRows = rowsOf(await base44.asServiceRole.entities.Conversation.filter(
+      { organization_id, contact_phone_e164: phone }, { limit: 50 },
+    ));
+    const stale = convRows.filter((c) => c.customer_id !== customer.id);
+    if (stale.length) {
+      await base44.asServiceRole.entities.Conversation.bulkUpdate(
+        stale.map((c) => ({ id: c.id, customer_id: customer.id })),
+      );
+    }
+
+    // Guarantee the number resolves to this customer on the next inbound text or call.
+    await rebuildPhoneIndex(base44, customer.id);
+
+    return Response.json({
+      ok: true,
+      customer,
+      messages: msgRows.length,
+      calls: callRows.length,
+      conversations: stale.length,
+    });
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: 500 });
+  }
+}
+
+// A linked customer may not carry this number yet — add it as a contact (or as their primary
+// phone when they have none) so future traffic from it threads under their name.
+async function ensureCustomerHasPhone(base44, customer, phone) {
+  const contacts = Array.isArray(customer.contacts) ? customer.contacts : [];
+  const same = (value) => normalizeE164(value) === phone;
+  if (same(customer.phone) || same(customer.phone_e164) || contacts.some((c) => same(c.phone) || same(c.phone_e164))) {
+    return;
+  }
+
+  const contact = {
+    id: crypto.randomUUID(),
+    name: customer.name || displayPhone(phone),
+    phone,
+    phone_e164: phone,
+    is_primary: !customer.phone,
+    created_at: new Date().toISOString(),
+  };
+
+  await base44.asServiceRole.entities.Customer.update(customer.id, {
+    contacts: [...contacts, contact],
+    ...(customer.phone ? {} : { phone, phone_e164: phone }),
+  });
+}
+
+// (801) 210-9103 style, used when a new customer is named after its number.
+function displayPhone(e164) {
+  const d = String(e164 || '').replace(/\D/g, '');
+  if (d.length === 11 && d.startsWith('1')) return `(${d.slice(1, 4)}) ${d.slice(4, 7)}-${d.slice(7)}`;
+  if (d.length === 10) return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
+  return e164 || 'Unknown number';
+}

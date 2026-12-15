@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
-import { MessageSquare, Mail, Phone, Search, Star } from "lucide-react";
+import { MessageSquare, Mail, Phone, Search, Star, UserPlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNowStrict, parseISO, isValid } from "date-fns";
 import { formatPhoneDisplay } from "@/lib/phoneFormat";
 import { toast } from "sonner";
 import { mergeTimeline, countUnread, callPreview } from "@/lib/conversationActivity";
+import LinkCustomerDialog from "@/components/messaging/LinkCustomerDialog";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -34,8 +35,8 @@ function formatTime(dateStr) {
   return formatDistanceToNowStrict(d, { addSuffix: true });
 }
 
-function CustomerRow({ conversation, isSelected, onClick, onToggleStar }) {
-  const { customer, lastItem, unreadCount } = conversation;
+function CustomerRow({ conversation, isSelected, onClick, onToggleStar, onLink }) {
+  const { customer, lastItem, unreadCount, displayName, isUnknown } = conversation;
   const starred = !!customer?.is_starred;
 
   // Preview text = the single most recent activity of any type.
@@ -70,7 +71,7 @@ function CustomerRow({ conversation, isSelected, onClick, onToggleStar }) {
             unreadCount > 0 ? "font-semibold text-foreground" : "text-foreground/80",
             isSelected && "text-foreground"
           )}>
-            {customer?.name || "Unknown Customer"}
+            {displayName}
           </span>
           <div className="flex items-center gap-1 shrink-0">
             {lastItem?.at && (
@@ -81,16 +82,26 @@ function CustomerRow({ conversation, isSelected, onClick, onToggleStar }) {
                 {unreadCount > 9 ? "9+" : unreadCount}
               </span>
             )}
-            <button
-              onClick={(e) => { e.stopPropagation(); onToggleStar(customer); }}
-              title={starred ? "Remove star" : "Star this customer"}
-              className={cn(
-                "p-0.5 rounded transition-colors",
-                starred ? "text-amber-500" : "text-muted-foreground/40 hover:text-amber-500"
-              )}
-            >
-              <Star className={cn("w-3.5 h-3.5", starred && "fill-amber-500")} />
-            </button>
+            {isUnknown ? (
+              <button
+                onClick={(e) => { e.stopPropagation(); onLink(); }}
+                title="Add as customer"
+                className="p-0.5 rounded text-muted-foreground/60 hover:text-primary"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <button
+                onClick={(e) => { e.stopPropagation(); onToggleStar(customer); }}
+                title={starred ? "Remove star" : "Star this customer"}
+                className={cn(
+                  "p-0.5 rounded transition-colors",
+                  starred ? "text-amber-500" : "text-muted-foreground/40 hover:text-amber-500"
+                )}
+              >
+                <Star className={cn("w-3.5 h-3.5", starred && "fill-amber-500")} />
+              </button>
+            )}
           </div>
         </div>
 
@@ -110,11 +121,12 @@ function CustomerRow({ conversation, isSelected, onClick, onToggleStar }) {
   );
 }
 
-export default function CustomerConversationList({ selectedCustomerId, onSelect, currentUser, myAssignedNumber }) {
+export default function CustomerConversationList({ selectedKey, onSelect, currentUser, myAssignedNumber, onThreadLinked }) {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState("all");
   const [sortBy, setSortBy] = useState("recent");
+  const [linkTarget, setLinkTarget] = useState(null);
 
   const isOwner = ["admin", "owner"].includes(currentUser?.role?.toLowerCase() || "");
 
@@ -145,47 +157,70 @@ export default function CustomerConversationList({ selectedCustomerId, onSelect,
   const normalizePhone = (p) => (p || "").replace(/\D/g, "");
   const myPhoneNorm = normalizePhone(myAssignedNumber || "");
 
-  // One row per customer, built from BOTH messages and calls.
+  // One row per customer — plus one per unknown number, so a first-time texter or caller is
+  // never invisible just because they aren't on file yet.
   const conversations = useMemo(() => {
     const onMyNumber = (from, to) => {
       if (isOwner || !myPhoneNorm) return true;
       return normalizePhone(from) === myPhoneNorm || normalizePhone(to) === myPhoneNorm;
     };
 
-    const groupedMsgs = {};
+    // A number already saved on a customer (primary or any contact) belongs to that customer.
+    const tenDigits = (p) => {
+      const d = normalizePhone(p);
+      return d.length === 11 && d.startsWith("1") ? d.slice(1) : d;
+    };
+    const customerForPhone = {};
+    customers.forEach(c => {
+      const add = (p) => {
+        const key = tenDigits(p);
+        if (key.length >= 10 && !customerForPhone[key]) customerForPhone[key] = c.id;
+      };
+      add(c.phone);
+      (c.contacts || []).forEach(ct => add(ct.phone));
+    });
+
+    const buckets = {};
+    const bucketFor = (customerId, phone, fallbackName) => {
+      const matchedId = customerId || customerForPhone[tenDigits(phone)] || null;
+      const key = matchedId ? `customer:${matchedId}` : `phone:${tenDigits(phone)}`;
+      if (!buckets[key]) {
+        buckets[key] = { key, customerId: matchedId, phone: phone || null, msgs: [], calls: [], fallbackName: null };
+      }
+      if (!buckets[key].phone && phone) buckets[key].phone = phone;
+      if (!buckets[key].fallbackName && fallbackName) buckets[key].fallbackName = fallbackName;
+      return buckets[key];
+    };
+
     messages.forEach(msg => {
-      if (!msg.customer_id) return;
       if (!onMyNumber(msg.from_phone, msg.to_phone)) return;
-      if (!groupedMsgs[msg.customer_id]) groupedMsgs[msg.customer_id] = [];
-      groupedMsgs[msg.customer_id].push(msg);
+      const other = msg.direction === "inbound" ? msg.from_phone : msg.to_phone;
+      bucketFor(msg.customer_id, other, msg.customer_name).msgs.push(msg);
     });
 
-    const groupedCalls = {};
     callLogs.forEach(call => {
-      if (!call.customer_id) return;
       if (!onMyNumber(call.from_e164, call.to_e164)) return;
-      if (!groupedCalls[call.customer_id]) groupedCalls[call.customer_id] = [];
-      groupedCalls[call.customer_id].push(call);
+      const other = call.direction === "inbound" ? call.from_e164 : call.to_e164;
+      bucketFor(call.customer_id, other, null).calls.push(call);
     });
 
-    const customerIds = new Set([
-      ...Object.keys(groupedMsgs),
-      ...Object.keys(groupedCalls),
-    ]);
-
-    return [...customerIds].map(customerId => {
-      const msgs = groupedMsgs[customerId] || [];
-      const calls = groupedCalls[customerId] || [];
+    return Object.values(buckets).map(b => {
+      const { customerId, msgs, calls } = b;
       const timeline = mergeTimeline(msgs, calls);
       const lastItem = timeline[timeline.length - 1] || null;
       const lastInboundAt = [...timeline].reverse().find(i => i.direction === "inbound")?.at || null;
-      const fallbackName = msgs[0]?.customer_name
-        || formatPhoneDisplay(lastItem?.raw?.from_e164 || lastItem?.raw?.to_e164)
-        || "Unknown Customer";
+      const displayName = customerMap[customerId]?.name
+        || b.fallbackName
+        || formatPhoneDisplay(b.phone)
+        || "Unknown number";
 
       return {
+        key: b.key,
         customerId,
-        customer: customerMap[customerId] || { id: customerId, name: fallbackName },
+        isUnknown: !customerId,
+        phone: b.phone,
+        displayName,
+        customer: customerId ? (customerMap[customerId] || { id: customerId, name: displayName }) : null,
         msgs,
         calls,
         timeline,
@@ -199,7 +234,7 @@ export default function CustomerConversationList({ selectedCustomerId, onSelect,
         hasEmail: msgs.some(m => m.channel === "Email"),
       };
     });
-  }, [messages, callLogs, customerMap, isOwner, myPhoneNorm]);
+  }, [messages, callLogs, customerMap, customers, isOwner, myPhoneNorm]);
 
   // Filters only narrow WHICH customers appear; they never change the sort.
   const visible = useMemo(() => {
@@ -218,13 +253,13 @@ export default function CustomerConversationList({ selectedCustomerId, onSelect,
         const preview = c.lastItem?.kind === "call"
           ? callPreview(c.lastItem.raw)
           : (c.lastItem?.raw?.body || c.lastItem?.raw?.subject || "");
-        return c.customer?.name?.toLowerCase().includes(q) || preview.toLowerCase().includes(q);
+        return c.displayName?.toLowerCase().includes(q) || preview.toLowerCase().includes(q);
       });
     }
 
     const sorted = [...result];
     if (sortBy === "name") {
-      sorted.sort((a, b) => (a.customer?.name || "").localeCompare(b.customer?.name || ""));
+      sorted.sort((a, b) => (a.displayName || "").localeCompare(b.displayName || ""));
     } else if (sortBy === "awaiting_oldest") {
       sorted.sort((a, b) => {
         if (a.awaiting && b.awaiting) return (a.lastInboundAt || "").localeCompare(b.lastInboundAt || "");
@@ -320,14 +355,22 @@ export default function CustomerConversationList({ selectedCustomerId, onSelect,
         )}
         {visible.map(conv => (
           <CustomerRow
-            key={conv.customerId}
+            key={conv.key}
             conversation={conv}
-            isSelected={conv.customerId === selectedCustomerId}
+            isSelected={conv.key === selectedKey}
             onClick={() => onSelect(conv)}
             onToggleStar={handleToggleStar}
+            onLink={() => setLinkTarget(conv)}
           />
         ))}
       </div>
+
+      <LinkCustomerDialog
+        open={!!linkTarget}
+        onClose={() => setLinkTarget(null)}
+        phone={linkTarget?.phone}
+        onLinked={onThreadLinked}
+      />
     </div>
   );
 }

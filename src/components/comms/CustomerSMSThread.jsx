@@ -69,12 +69,17 @@ function MessageBubble({ msg, customerName }) {
   );
 }
 
-export default function CustomerSMSThread({ customer, jobFilter = null }) {
+// `threadPhone` powers a number that has no customer record yet: the thread is read and
+// replied to by phone number instead of customer_id.
+export default function CustomerSMSThread({ customer, jobFilter = null, threadPhone = null }) {
   const { user } = useAuth();
   const qc = useQueryClient();
   const bottomRef = useRef(null);
   const [replyText, setReplyText] = useState("");
   const [sending, setSending] = useState(false);
+
+  const threadNumber = customer?.phone || threadPhone || null;
+  const threadLabel = customer?.name || formatPhone(threadNumber);
 
   const { myEmployee, mainNumber } = useAssignedSmsNumber(user?.email, true);
 
@@ -85,9 +90,13 @@ export default function CustomerSMSThread({ customer, jobFilter = null }) {
   const usingMainFallback = !mainNumber?.phone_number;
 
   const { data: messages = [], isLoading, refetch } = useQuery({
-    queryKey: ["commMessages", "sms", customer?.id],
-    queryFn: () => base44.entities.CommMessage.filter({ customer_id: customer.id, channel: "SMS" }),
-    enabled: !!customer?.id,
+    queryKey: ["commMessages", "sms", customer?.id || threadPhone],
+    queryFn: () => customer?.id
+      ? base44.entities.CommMessage.filter({ customer_id: customer.id, channel: "SMS" })
+      : base44.entities.CommMessage.filter({
+          $or: [{ from_phone: threadPhone }, { to_phone: threadPhone }],
+        }, "-created_date", 200),
+    enabled: !!customer?.id || !!threadPhone,
     refetchInterval: 15000,
   });
 
@@ -102,24 +111,25 @@ export default function CustomerSMSThread({ customer, jobFilter = null }) {
 
   async function handleSend() {
     if (!replyText.trim()) return;
-    if (!customer?.phone) { toast.error("Customer has no phone number on file"); return; }
+    if (!threadNumber) { toast.error("No phone number on this thread"); return; }
 
     setSending(true);
 
     try {
       // sendSms creates both the CommMessage and its conversation.
       const resp = await base44.functions.invoke("sendSms", {
-        to: customer.phone,
+        to: threadNumber,
         body: replyText,
-        customer_id: customer.id,
+        ...(customer?.id ? { customer_id: customer.id } : {}),
         from_name: effectiveFromName,
-        to_name: customer.name,
+        to_name: customer?.name || threadLabel,
       });
 
       if (resp.data?.sent) {
         setReplyText("");
         toast.success("SMS sent!");
-        qc.invalidateQueries({ queryKey: ["commMessages", "sms", customer.id] });
+        qc.invalidateQueries({ queryKey: ["commMessages", "sms", customer?.id || threadPhone] });
+        qc.invalidateQueries({ queryKey: ["commMessages-all"] });
       } else {
         toast.error(smsFailureMessage(resp.data?.reason));
       }
@@ -137,7 +147,7 @@ export default function CustomerSMSThread({ customer, jobFilter = null }) {
     }
   }
 
-  if (!customer?.phone) {
+  if (!threadNumber) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-center text-muted-foreground">
         <MessageSquare className="w-8 h-8 mb-2 opacity-30" />
@@ -152,8 +162,8 @@ export default function CustomerSMSThread({ customer, jobFilter = null }) {
       {/* Thread header */}
       <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/20 shrink-0">
         <div>
-          <p className="text-sm font-semibold">{customer.name}</p>
-          <p className="text-xs text-muted-foreground">{customer.phone}</p>
+          <p className="text-sm font-semibold">{threadLabel}</p>
+          <p className="text-xs text-muted-foreground">{formatPhone(threadNumber) || threadNumber}</p>
         </div>
         <button onClick={() => refetch()} className="text-muted-foreground hover:text-foreground p-1.5 rounded-md hover:bg-muted">
           <RefreshCw className="w-3.5 h-3.5" />
@@ -173,7 +183,7 @@ export default function CustomerSMSThread({ customer, jobFilter = null }) {
           </div>
         )}
         {sorted.map(msg => (
-          <MessageBubble key={msg.id} msg={msg} customerName={customer.name} />
+          <MessageBubble key={msg.id} msg={msg} customerName={threadLabel} />
         ))}
         <div ref={bottomRef} />
       </div>

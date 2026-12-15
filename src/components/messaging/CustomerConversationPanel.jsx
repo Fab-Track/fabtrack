@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { ArrowLeft } from "lucide-react";
 import CustomerCommTab from "@/components/comms/CustomerCommTab";
 import CallButton from "@/components/calls/CallButton";
+import UnknownThreadPanel from "@/components/messaging/UnknownThreadPanel";
 
 // The thread's own number: the counterpart on the most recent message or call that has one.
 function resolveThreadPhone(conversation) {
@@ -25,8 +26,20 @@ function resolveThreadPhone(conversation) {
   return null;
 }
 
-export default function CustomerConversationPanel({ customer, conversation = null, isMobile, onBack }) {
+export default function CustomerConversationPanel({ customer, conversation = null, isMobile, onBack, onLinked }) {
   const threadPhone = useMemo(() => resolveThreadPhone(conversation), [conversation]);
+
+  // A number with no customer record yet: same history, but labelled by the number itself.
+  if (conversation?.isUnknown) {
+    return (
+      <UnknownThreadPanel
+        conversation={conversation}
+        isMobile={isMobile}
+        onBack={onBack}
+        onLinked={onLinked}
+      />
+    );
+  }
 
   if (!customer) {
     return (

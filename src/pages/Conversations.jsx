@@ -21,6 +21,18 @@ export default function Conversations() {
     setMobileView("thread");
   };
 
+  // An unknown number just became a customer: keep the thread open under their name.
+  const handleThreadLinked = (customer) => {
+    if (!customer?.id) return;
+    setSelectedConv({
+      key: `customer:${customer.id}`,
+      customerId: customer.id,
+      customer,
+      isUnknown: false,
+    });
+    setMobileView("thread");
+  };
+
   // Manual force-sync. New mail also arrives on its own via the scheduled
   // "Email Inbox Auto-Sync" workflow — both run the same ingestion.
   async function handleSyncEmail() {
@@ -66,10 +78,11 @@ export default function Conversations() {
         </div>
         <div className="flex-1 overflow-hidden flex flex-col min-h-0">
           <CustomerConversationList
-            selectedCustomerId={selectedConv?.customerId}
+            selectedKey={selectedConv?.key}
             onSelect={handleSelect}
             currentUser={user}
             myAssignedNumber={myAssignedNumber}
+            onThreadLinked={handleThreadLinked}
           />
         </div>
       </div>
@@ -84,6 +97,7 @@ export default function Conversations() {
           conversation={selectedConv}
           isMobile={mobileView === "thread"}
           onBack={() => setMobileView("list")}
+          onLinked={handleThreadLinked}
         />
       </div>
     </div>
