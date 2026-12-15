@@ -28,6 +28,30 @@ export default async function(req) {
       }
     }
 
+    // QBO payments grouped by the invoice they were applied to, so the Payment mirror below
+    // is a map lookup inside the existing invoice loop.
+    const paymentsByQboInvoiceId = new Map();
+    for (const payment of payments) {
+      const qboPaymentId = String(payment.Id || '');
+      if (!qboPaymentId) continue;
+      for (const line of payment.Line || []) {
+        for (const txn of line.LinkedTxn || []) {
+          if (txn.TxnType !== 'Invoice' || !txn.TxnId) continue;
+          const key = String(txn.TxnId);
+          if (!paymentsByQboInvoiceId.has(key)) paymentsByQboInvoiceId.set(key, []);
+          paymentsByQboInvoiceId.get(key).push({
+            qboPaymentId,
+            amount: Number(line.Amount || 0),
+            payment_date: payment.TxnDate || null,
+            payment_method: payment.PaymentMethodRef?.name || 'QuickBooks Online (QBO)',
+            reference_number: payment.PaymentRefNum || payment.DocNumber || null,
+          });
+        }
+      }
+    }
+    const syncedAt = new Date().toISOString();
+    let paymentsWritten = 0;
+
     let updated = 0;
     for (const qboInvoiceId of touchedInvoiceIds) {
       const matches = await base44.asServiceRole.entities.Invoice.filter({ qbo_invoice_id: qboInvoiceId });
@@ -54,6 +78,38 @@ export default async function(req) {
         }
         await base44.asServiceRole.entities.Invoice.update(inv.id, patch);
         updated++;
+
+        // ── Mirror each QBO payment onto this invoice as a Payment record ──
+        // Idempotent on qbo_payment_id, so the 15-minute cadence never duplicates one.
+        // Additive only: the invoice fields written above stay the source of truth.
+        for (const qboPay of paymentsByQboInvoiceId.get(qboInvoiceId) || []) {
+          const existingList = await base44.asServiceRole.entities.Payment.filter({
+            qbo_payment_id: qboPay.qboPaymentId,
+            invoice_id: inv.id,
+          });
+          const existing = (existingList || [])[0];
+
+          const payload = {
+            organization_id: inv.organization_id,
+            invoice_id: inv.id,
+            job_id: inv.job_id || null,
+            customer_id: inv.customer_id || null,
+            amount: Number(qboPay.amount.toFixed(2)),
+            payment_method: qboPay.payment_method,
+            payment_date: qboPay.payment_date,
+            reference_number: qboPay.reference_number,
+            qbo_payment_id: qboPay.qboPaymentId,
+            qbo_sync_status: 'synced',
+            qbo_synced_at: syncedAt,
+          };
+
+          if (existing) {
+            await base44.asServiceRole.entities.Payment.update(existing.id, payload);
+          } else {
+            await base44.asServiceRole.entities.Payment.create(payload);
+          }
+          paymentsWritten++;
+        }
       }
     }
 
@@ -74,6 +130,7 @@ export default async function(req) {
     return Response.json({
       ok: true,
       payments_seen: payments.length,
+      payments_written: paymentsWritten,
       invoices_updated: updated,
       polled_since: since,
     });
