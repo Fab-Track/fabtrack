@@ -11,43 +11,55 @@ import { toE164 } from "@/lib/smsConsent";
 import { cn } from "@/lib/utils";
 
 /**
- * Job Contact editor. A job contact is never typed in by hand: it is picked
- * from this customer's contacts directory, so every contact on file lives in
- * one place. If the directory is empty (or the person is missing) a new
- * directory contact can be added right here and is selected immediately.
+ * Picks a customer-level contact (job contact or billing contact) from the
+ * customer's contacts directory, so contacts are never typed twice and every
+ * person on file lives in one place. A missing person can be added to the
+ * directory from here and is selected immediately.
+ *
+ * `prefix` is the field family on the Customer record: "job_contact" or
+ * "billing_contact".
  */
-export default function JobContactPicker({ customer, onUpdated }) {
+export default function DirectoryContactPicker({ customer, onUpdated, prefix, onPicked }) {
   const queryClient = useQueryClient();
   const contacts = customer.contacts || [];
 
+  const nameKey = `${prefix}_name`;
+  const emailKey = `${prefix}_email`;
+  const phoneKey = `${prefix}_phone`;
+
   const [selectedId, setSelectedId] = useState(
-    () => contacts.find(c => c.name && c.name === customer.job_contact_name)?.id || null
+    () => contacts.find(c => c.name && c.name === customer[nameKey])?.id || null
   );
   const [saving, setSaving] = useState(false);
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: "", role: "", phone: "", email: "" });
 
-  async function persist(data, nextContacts) {
+  async function persist(values, nextContacts) {
     setSaving(true);
-    const payload = nextContacts ? { ...data, contacts: nextContacts } : data;
+    const payload = nextContacts ? { ...values, contacts: nextContacts } : values;
     await base44.entities.Customer.update(customer.id, payload);
     queryClient.invalidateQueries({ queryKey: ["customers"] });
     onUpdated({ ...customer, ...payload });
+    onPicked?.(values);
     setSaving(false);
+  }
+
+  function contactValues(contact) {
+    return {
+      [nameKey]: contact.name || "",
+      [emailKey]: contact.email || "",
+      [phoneKey]: contact.phone || "",
+    };
   }
 
   async function pick(contact) {
     setSelectedId(contact.id);
-    await persist({
-      job_contact_name: contact.name || "",
-      job_contact_email: contact.email || "",
-      job_contact_phone: contact.phone || "",
-    });
+    await persist(contactValues(contact));
   }
 
-  async function clearJobContact() {
+  async function clearSelection() {
     setSelectedId(null);
-    await persist({ job_contact_name: "", job_contact_email: "", job_contact_phone: "" });
+    await persist({ [nameKey]: "", [emailKey]: "", [phoneKey]: "" });
   }
 
   async function addToDirectory() {
@@ -64,14 +76,7 @@ export default function JobContactPicker({ customer, onUpdated }) {
     };
     const nextContacts = [...contacts, entry];
     setSelectedId(entry.id);
-    await persist(
-      {
-        job_contact_name: entry.name,
-        job_contact_email: entry.email,
-        job_contact_phone: entry.phone,
-      },
-      nextContacts
-    );
+    await persist(contactValues(entry), nextContacts);
     setForm({ name: "", role: "", phone: "", email: "" });
     setAdding(false);
   }
@@ -79,13 +84,11 @@ export default function JobContactPicker({ customer, onUpdated }) {
   return (
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">
-        Job contacts come from this customer's contacts directory. Add a contact there first, then pick them here.
+        Contacts come from this customer's contacts directory. Add a contact there first, then pick them here.
       </p>
 
       {contacts.length === 0 ? (
-        <p className="text-sm text-muted-foreground italic">
-          No contacts in the directory yet.
-        </p>
+        <p className="text-sm text-muted-foreground italic">No contacts in the directory yet.</p>
       ) : (
         <div className="space-y-2">
           {contacts.map(c => {
@@ -161,9 +164,9 @@ export default function JobContactPicker({ customer, onUpdated }) {
       )}
 
       <div className="flex items-center justify-between pt-2 border-t border-border">
-        {customer.job_contact_name ? (
-          <Button variant="ghost" size="sm" className="text-xs text-muted-foreground" onClick={clearJobContact} disabled={saving}>
-            Clear job contact
+        {customer[nameKey] ? (
+          <Button variant="ghost" size="sm" className="text-xs text-muted-foreground" onClick={clearSelection} disabled={saving}>
+            Clear selection
           </Button>
         ) : (
           <span />

@@ -9,8 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { Pencil, Phone, Mail, User, Loader2, Check, ExternalLink } from "lucide-react";
 import { useAutosave } from "@/hooks/useAutosave";
-import { PhoneInput } from "@/components/ui/PhoneInput";
-import JobContactPicker from "@/components/customers/JobContactPicker";
+import DirectoryContactPicker from "@/components/customers/DirectoryContactPicker";
 import { formatPhoneDisplay } from "@/lib/phoneFormat";
 
 function ContactCard({ title, name, email, phone, onEdit, emptyLabel }) {
@@ -197,7 +196,7 @@ export default function CustomerContactsSection({ customer, onUpdated }) {
               <Pencil className="w-4 h-4" /> Edit Job Contact
             </SheetTitle>
           </SheetHeader>
-          <JobContactPicker customer={customer} onUpdated={onUpdated} />
+          <DirectoryContactPicker customer={customer} onUpdated={onUpdated} prefix="job_contact" />
           <div className="flex justify-end pt-4">
             <Button variant="outline" onClick={() => setJobSheetOpen(false)}>Close</Button>
           </div>
@@ -225,20 +224,12 @@ export default function CustomerContactsSection({ customer, onUpdated }) {
             </div>
 
             {!billingForm.billing_same_as_job && (
-              <>
-                <div>
-                  <Label className="text-xs">Name</Label>
-                  <Input value={billingForm.billing_contact_name} onChange={e => updateBillingForm(p => ({ ...p, billing_contact_name: e.target.value }))} placeholder="Billing contact name" />
-                </div>
-                <div>
-                  <Label className="text-xs">Email</Label>
-                  <Input type="email" value={billingForm.billing_contact_email} onChange={e => updateBillingForm(p => ({ ...p, billing_contact_email: e.target.value }))} placeholder="billing@example.com" />
-                </div>
-                <div>
-                  <Label className="text-xs">Phone</Label>
-                  <PhoneInput value={billingForm.billing_contact_phone} onChange={e => updateBillingForm(p => ({ ...p, billing_contact_phone: e.target.value }))} placeholder="000-000-0000" />
-                </div>
-              </>
+              <DirectoryContactPicker
+                customer={customer}
+                onUpdated={onUpdated}
+                prefix="billing_contact"
+                onPicked={values => setBillingForm(p => ({ ...p, ...values }))}
+              />
             )}
 
             <div className="pt-2 border-t border-border">
