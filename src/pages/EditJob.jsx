@@ -17,6 +17,7 @@ import { useRepCandidates } from "@/hooks/useRepCandidates";
 import { useOrgUsers } from "@/hooks/useOrgUsers";
 import { LEAD_SOURCES, LEAD_INTENTS, LEAD_CUSTOMER_TYPES, autoApplyMissingInfoBlocker, deriveSizeBand } from "@/lib/salesPipeline";
 import { customerTypeToLeadType, deriveOnsiteContactFromCustomer, contactToOnsiteFields } from "@/lib/customerToJob";
+import { saveJobLocation } from "@/lib/customerLocations";
 
 export default function EditJob() {
   const { user } = useAuth();
@@ -107,6 +108,16 @@ export default function EditJob() {
             await base44.entities.Customer.update(form.customer_id, { contacts: updatedContacts });
             queryClient.invalidateQueries({ queryKey: ["customers"] });
           }
+        } catch (e) { /* non-fatal */ }
+      }
+      // A job-only site address is saved to the customer's locations directory
+      if (form.customer_id && form.site_address?.trim() && !form.location_id) {
+        try {
+          await saveJobLocation(form.customer_id, {
+            address: form.site_address,
+            label: form.job_name?.trim() || "Job Site",
+          });
+          queryClient.invalidateQueries({ queryKey: ["customers"] });
         } catch (e) { /* non-fatal */ }
       }
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
@@ -254,7 +265,7 @@ export default function EditJob() {
                 placeholder="123 Main St, City, State"
               />
               <p className="text-[10px] text-muted-foreground mt-0.5">
-                This address applies to this job only. Saved customer locations are edited on the customer page.
+                A new site address is also saved to this customer's saved locations.
               </p>
             </div>
 

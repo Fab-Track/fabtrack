@@ -20,8 +20,8 @@ import { useOrgUsers } from "@/hooks/useOrgUsers";
 import { LEAD_SOURCES, LEAD_INTENTS, LEAD_CUSTOMER_TYPES, LEAD_BLOCKERS, autoApplyMissingInfoBlocker, deriveSizeBand } from "@/lib/salesPipeline";
 import { customerTypeToLeadType, deriveSiteContactFromCustomer } from "@/lib/customerToJob";
 import AddressAutocomplete from "@/components/ui/AddressAutocomplete";
-import { Checkbox } from "@/components/ui/checkbox";
 import LocationFields from "@/components/customers/LocationFields";
+import { saveJobLocation } from "@/lib/customerLocations";
 
 export default function NewJob() {
   const { user } = useAuth();
@@ -69,7 +69,6 @@ export default function NewJob() {
     site_lat: null,
     site_lng: null,
     location_id: "",
-    save_site_location: false,
     site_location_name: "",
     site_contact_id: "",
     onsite_contact_name: "",
@@ -103,24 +102,18 @@ export default function NewJob() {
     mutationFn: async (data) => {
       const newJob = await base44.entities.Job.create(data);
 
-      // Optionally save the job-only site address into the customer's location directory
-      if (form.save_site_location && form.customer_id && form.site_address?.trim()) {
-        const customer = customers.find(c => c.id === form.customer_id);
-        const label = form.site_location_name?.trim() || "Job Site";
-        const locations = [...(customer?.locations || []), {
-          id: crypto.randomUUID(),
-          label,
-          display_name: label,
-          street: form.site_street || "",
-          city: form.site_city || "",
-          state: form.site_state || "",
-          zip: form.site_zip || "",
-          lat: form.site_lat ?? null,
-          lng: form.site_lng ?? null,
-          address: form.site_address.trim(),
-          created_at: new Date().toISOString(),
-        }];
-        await base44.entities.Customer.update(form.customer_id, { locations });
+      // A job-only site address is always saved to the customer's locations directory
+      if (form.customer_id && form.site_address?.trim() && !form.location_id) {
+        await saveJobLocation(form.customer_id, {
+          address: form.site_address,
+          label: form.site_location_name?.trim() || form.job_name?.trim() || "Job Site",
+          street: form.site_street,
+          city: form.site_city,
+          state: form.site_state,
+          zip: form.site_zip,
+          lat: form.site_lat,
+          lng: form.site_lng,
+        });
         queryClient.invalidateQueries({ queryKey: ["customers"] });
       }
 
@@ -166,7 +159,7 @@ export default function NewJob() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const { notes_text, site_street, site_city, site_state, site_zip, save_site_location, site_location_name, ...rest } = form;
+    const { notes_text, site_street, site_city, site_state, site_zip, site_location_name, ...rest } = form;
 
     // Customer known but no site contact picked yet (e.g. arriving from the customer page)
     if (rest.customer_id && !rest.site_contact_id && !rest.onsite_contact_name && selectedCustomer) {
@@ -269,7 +262,6 @@ export default function NewJob() {
                   setForm(prev => ({
                     ...prev,
                     location_id: locId,
-                    save_site_location: false,
                     site_address: loc ? (loc.address || [loc.street, loc.city, loc.state, loc.zip].filter(Boolean).join(", ")) : prev.site_address,
                   }));
                 }}
@@ -311,24 +303,18 @@ export default function NewJob() {
                 </p>
               )}
 
-              {form.customer_id && !form.location_id && (
+              {form.customer_id && !form.location_id && form.site_address && (
                 <div className="rounded-lg border border-dashed p-3 mt-2 space-y-2">
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <Checkbox
-                      checked={!!form.save_site_location}
-                      onCheckedChange={(checked) => updateField("save_site_location", checked === true)}
-                    />
-                    <span className="text-xs">Save this site as a customer location</span>
-                  </label>
-                  {form.save_site_location && (
-                    <LocationFields
-                      values={{ label: form.site_location_name }}
-                      showAddress={false}
-                      onChange={(field, value) => updateField("site_location_name", value)}
-                      nameLabel="Location Name"
-                      namePlaceholder="Riverside House, Lot 12"
-                    />
-                  )}
+                  <p className="text-xs text-muted-foreground">
+                    This site is saved to the customer's saved locations.
+                  </p>
+                  <LocationFields
+                    values={{ label: form.site_location_name }}
+                    showAddress={false}
+                    onChange={(field, value) => updateField("site_location_name", value)}
+                    nameLabel="Location Name"
+                    namePlaceholder="Riverside House, Lot 12"
+                  />
                 </div>
               )}
             </div>
