@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Pencil, Phone, Mail, User, Loader2, Check, ExternalLink } from "lucide-react";
 import { useAutosave } from "@/hooks/useAutosave";
 import { PhoneInput } from "@/components/ui/PhoneInput";
+import JobContactPicker from "@/components/customers/JobContactPicker";
 import { formatPhoneDisplay } from "@/lib/phoneFormat";
 
 function ContactCard({ title, name, email, phone, onEdit, emptyLabel }) {
@@ -59,14 +60,7 @@ export default function CustomerContactsSection({ customer, onUpdated }) {
   const queryClient = useQueryClient();
   const [jobSheetOpen, setJobSheetOpen] = useState(false);
   const [billingSheetOpen, setBillingSheetOpen] = useState(false);
-  const [jobDirty, setJobDirty] = useState(false);
   const [billingDirty, setBillingDirty] = useState(false);
-
-  const [jobForm, setJobForm] = useState({
-    job_contact_name: customer.job_contact_name || "",
-    job_contact_email: customer.job_contact_email || "",
-    job_contact_phone: customer.job_contact_phone || "",
-  });
 
   const [billingForm, setBillingForm] = useState({
     billing_contact_name: customer.billing_contact_name || "",
@@ -77,22 +71,7 @@ export default function CustomerContactsSection({ customer, onUpdated }) {
     billing_portal_url: customer.billing_portal_url || "",
   });
 
-  const updateJobForm = (updater) => { setJobDirty(true); setJobForm(updater); };
   const updateBillingForm = (updater) => { setBillingDirty(true); setBillingForm(updater); };
-
-  async function onSaveJob(data) {
-    await base44.entities.Customer.update(customer.id, data);
-    queryClient.invalidateQueries({ queryKey: ["customers"] });
-    onUpdated({ ...customer, ...data });
-  }
-
-  const { isSaving: isSavingJob } = useAutosave({
-    data: jobForm,
-    dirty: jobDirty,
-    onSave: onSaveJob,
-    onSaved: () => setJobDirty(false),
-    enabled: !!customer?.id,
-  });
 
   async function onSaveBilling(data) {
     await base44.entities.Customer.update(customer.id, data);
@@ -127,14 +106,7 @@ export default function CustomerContactsSection({ customer, onUpdated }) {
             email={customer.job_contact_email}
             phone={customer.job_contact_phone}
             emptyLabel="No job contact on file"
-            onEdit={() => {
-              setJobForm({
-                job_contact_name: customer.job_contact_name || "",
-                job_contact_email: customer.job_contact_email || "",
-                job_contact_phone: customer.job_contact_phone || "",
-              });
-              setJobSheetOpen(true);
-            }}
+            onEdit={() => setJobSheetOpen(true)}
           />
 
           {/* Divider */}
@@ -225,31 +197,9 @@ export default function CustomerContactsSection({ customer, onUpdated }) {
               <Pencil className="w-4 h-4" /> Edit Job Contact
             </SheetTitle>
           </SheetHeader>
-          <div className="space-y-4">
-            <div>
-              <Label className="text-xs">Name</Label>
-              <Input value={jobForm.job_contact_name} onChange={e => updateJobForm(p => ({ ...p, job_contact_name: e.target.value }))} placeholder="Contact name" />
-            </div>
-            <div>
-              <Label className="text-xs">Email</Label>
-              <Input type="email" value={jobForm.job_contact_email} onChange={e => updateJobForm(p => ({ ...p, job_contact_email: e.target.value }))} placeholder="email@example.com" />
-            </div>
-            <div>
-              <Label className="text-xs">Phone</Label>
-              <PhoneInput value={jobForm.job_contact_phone} onChange={e => updateJobForm(p => ({ ...p, job_contact_phone: e.target.value }))} placeholder="000-000-0000" />
-            </div>
-            <div className="flex items-center justify-between pt-2">
-              <Button variant="outline" onClick={() => setJobSheetOpen(false)}>Close</Button>
-              {isSavingJob || jobDirty ? (
-                <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Saving…
-                </span>
-              ) : (
-                <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Check className="w-3.5 h-3.5" /> Saved
-                </span>
-              )}
-            </div>
+          <JobContactPicker customer={customer} onUpdated={onUpdated} />
+          <div className="flex justify-end pt-4">
+            <Button variant="outline" onClick={() => setJobSheetOpen(false)}>Close</Button>
           </div>
         </SheetContent>
       </Sheet>
