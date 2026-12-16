@@ -12,7 +12,7 @@ import { useAuth } from "@/lib/AuthContext";
 export function useOrgUsers() {
   const { isAuthenticated } = useAuth();
   // Never ask for Users before a session exists — the request would 401.
-  const { data: users = [] } = useQuery({
+  const { data: directUsers = [] } = useQuery({
     queryKey: ["users"],
     queryFn: () => base44.entities.User.list("full_name", 200),
     enabled: isAuthenticated,
@@ -26,6 +26,27 @@ export function useOrgUsers() {
   const empByUserId = {};
   for (const emp of employees) {
     if (emp.user_id) empByUserId[emp.user_id] = emp.name;
+  }
+
+  // Listing Users directly can come back empty for app roles the platform does
+  // not treat as admins. Staff records carry the same user_id, so they are used
+  // as the roster in that case and internal pickers are never blank.
+  let users = directUsers;
+  if (!users.length) {
+    const seen = new Set();
+    users = [];
+    for (const emp of employees) {
+      if (!emp.user_id || seen.has(emp.user_id)) continue;
+      seen.add(emp.user_id);
+      users.push({
+        id: emp.user_id,
+        full_name: emp.name || emp.email || "",
+        email: emp.email || "",
+        role: emp.role || "",
+        roles: emp.role ? [emp.role] : [],
+        organization_id: emp.organization_id,
+      });
+    }
   }
 
   const enriched = users.map(u => ({

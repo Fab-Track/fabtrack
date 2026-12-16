@@ -16,15 +16,13 @@ export function useRepCandidates() {
   return useMemo(() => {
     const seenIds = new Set();
     const seenNames = new Set();
+    const REP_ROLES = ["estimator", "owner", "admin", "sales", "manager"];
     return users
       .filter(u => {
-        const role = (u.role || "").toLowerCase();
-        return (
-          role === "estimator" ||
-          role === "owner" ||
-          role === "admin" ||
-          role === "sales"
-        );
+        const held = (u.roles && u.roles.length ? u.roles : [u.role])
+          .filter(Boolean)
+          .map(r => String(r).toLowerCase());
+        return held.some(r => REP_ROLES.includes(r));
       })
       .filter(u => {
         // Deduplicate by ID
