@@ -128,7 +128,7 @@ export function daysInStage(job) {
 }
 
 // ── Stage → legacy status mapping ─────────────────────────────────────────────
-function stageToStatus(toBoard, toStage) {
+export function stageToStatus(toBoard, toStage) {
   if (toBoard === "Billing") {
     return toStage === "Paid / Closed" ? "Invoiced" : "Invoiced";
   }

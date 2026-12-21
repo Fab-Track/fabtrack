@@ -22,6 +22,8 @@ import { customerTypeToLeadType, deriveSiteContactFromCustomer } from "@/lib/cus
 import AddressAutocomplete from "@/components/ui/AddressAutocomplete";
 import LocationFields from "@/components/customers/LocationFields";
 import { saveJobLocation } from "@/lib/customerLocations";
+import { stageToStatus } from "@/lib/pipelineHelpers";
+import PipelineStagePicker from "@/components/jobs/PipelineStagePicker";
 
 export default function NewJob() {
   const { user } = useAuth();
@@ -89,9 +91,11 @@ export default function NewJob() {
     next_action: "",
     next_action_date: "",
     bid_due_date: "",
-    stage: "New Inquiry",
-    pipeline_board: "Sales",
+    stage: "",
+    pipeline_board: "",
   });
+
+  const [pipelineError, setPipelineError] = useState("");
 
   const selectedCustomer = useMemo(() =>
     customers.find(c => c.id === form.customer_id) || null,
@@ -159,7 +163,16 @@ export default function NewJob() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+
+    // Every job must be explicitly placed on a pipeline board and stage
+    if (!form.pipeline_board || !form.stage) {
+      setPipelineError("Choose a pipeline and a stage for this job.");
+      return;
+    }
+    setPipelineError("");
+
     const { notes_text, site_street, site_city, site_state, site_zip, site_location_name, ...rest } = form;
+    rest.status = stageToStatus(rest.pipeline_board, rest.stage);
 
     // Customer known but no site contact picked yet (e.g. arriving from the customer page)
     if (rest.customer_id && !rest.site_contact_id && !rest.onsite_contact_name && selectedCustomer) {
@@ -178,7 +191,7 @@ export default function NewJob() {
       : [];
 
     // Auto-apply Missing Info blocker if gate fields are missing at intake
-    const blockers = autoApplyMissingInfoBlocker(rest, "New Inquiry");
+    const blockers = autoApplyMissingInfoBlocker(rest, rest.stage);
     const payload = { ...rest, notes, organization_id: writeOrgId };
     if (blockers) payload.lead_blockers = blockers;
 
@@ -249,6 +262,25 @@ export default function NewJob() {
                   onChange={e => updateField("expected_install_date", e.target.value)}
                 />
               </div>
+            </div>
+
+            {/* Pipeline placement */}
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Pipeline Placement</p>
+              <p className="text-[10px] text-muted-foreground">Pick the board this job starts on, then its stage.</p>
+              <PipelineStagePicker
+                board={form.pipeline_board}
+                stage={form.stage}
+                error={pipelineError}
+                onBoardChange={(board) => {
+                  setPipelineError("");
+                  setForm(prev => ({ ...prev, pipeline_board: board, stage: "" }));
+                }}
+                onStageChange={(stage) => {
+                  setPipelineError("");
+                  setForm(prev => ({ ...prev, stage }));
+                }}
+              />
             </div>
 
             {/* Job Site */}
