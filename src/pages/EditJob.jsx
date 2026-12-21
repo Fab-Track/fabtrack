@@ -18,6 +18,8 @@ import { useOrgUsers } from "@/hooks/useOrgUsers";
 import { LEAD_SOURCES, LEAD_INTENTS, LEAD_CUSTOMER_TYPES, autoApplyMissingInfoBlocker, deriveSizeBand } from "@/lib/salesPipeline";
 import { customerTypeToLeadType, deriveOnsiteContactFromCustomer, contactToOnsiteFields } from "@/lib/customerToJob";
 import { saveJobLocation } from "@/lib/customerLocations";
+import { buildStageTransition, getBoardForJob } from "@/lib/pipelineHelpers";
+import PipelineStagePicker from "@/components/jobs/PipelineStagePicker";
 
 export default function EditJob() {
   const { user } = useAuth();
@@ -46,6 +48,7 @@ export default function EditJob() {
 
   const [sameAsCustomer, setSameAsCustomer] = useState(false);
   const [form, setForm] = useState(null);
+  const [pipelineError, setPipelineError] = useState("");
 
   useEffect(() => {
     if (!job) return;
@@ -73,6 +76,8 @@ export default function EditJob() {
       next_action: job.next_action || "",
       next_action_date: job.next_action_date || "",
       bid_due_date: job.bid_due_date || "",
+      pipeline_board: job.pipeline_board || getBoardForJob(job),
+      stage: job.stage || "",
       notes_text: "",
     });
   }, [job]);
@@ -171,6 +176,11 @@ export default function EditJob() {
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!form) return;
+    if (!form.pipeline_board || !form.stage) {
+      setPipelineError("Choose a pipeline and a stage for this job.");
+      return;
+    }
+    setPipelineError("");
     const { notes_text, ...rest } = form;
     const notes = notes_text?.trim()
       ? [...(job.notes || []), {
@@ -184,9 +194,18 @@ export default function EditJob() {
         }]
       : (job.notes || []);
 
-    const blockers = autoApplyMissingInfoBlocker(rest, job.stage || "New Inquiry");
+    const blockers = autoApplyMissingInfoBlocker(rest, rest.stage);
     const payload = { ...rest, notes, last_activity_date: new Date().toISOString() };
     if (blockers) payload.lead_blockers = blockers;
+
+    // Relocating the job records the move in its stage history
+    const currentBoard = job.pipeline_board || getBoardForJob(job);
+    if (rest.pipeline_board !== currentBoard || rest.stage !== (job.stage || "")) {
+      Object.assign(
+        payload,
+        buildStageTransition(job, rest.pipeline_board, rest.stage, "Relocated from Edit Job", user)
+      );
+    }
 
     if (payload.estimate_total) {
       const band = deriveSizeBand(payload.estimate_total);
@@ -255,6 +274,24 @@ export default function EditJob() {
                   onChange={e => updateField("expected_install_date", e.target.value)}
                 />
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Pipeline Placement</p>
+              <p className="text-[10px] text-muted-foreground">Move this job to another board or stage.</p>
+              <PipelineStagePicker
+                board={form.pipeline_board}
+                stage={form.stage}
+                error={pipelineError}
+                onBoardChange={(board) => {
+                  setPipelineError("");
+                  setForm(prev => ({ ...prev, pipeline_board: board, stage: "" }));
+                }}
+                onStageChange={(stage) => {
+                  setPipelineError("");
+                  updateField("stage", stage);
+                }}
+              />
             </div>
 
             <div>
