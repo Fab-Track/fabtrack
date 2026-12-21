@@ -184,7 +184,6 @@ export default function JobNotesSection({ job, highlightNoteId }) {
             const isHighlighted = highlightNoteId && note.id === highlightNoteId;
             const isEditing = editingId === note.id;
             const isEditingText = textEditId === note.id;
-            const canEdit = note.author_id === user?.id;
             return (
             <div
               key={note.id || note.created_at}
@@ -316,7 +315,7 @@ export default function JobNotesSection({ job, highlightNoteId }) {
                   )
                 )}
               </div>
-              {canEdit && !isEditingText && (
+              {!isEditingText && (
                 <div className="flex items-center gap-0.5 shrink-0">
                   <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleStartEditText(note)} title="Edit note">
                     <Pencil className="w-3.5 h-3.5" />
