@@ -42,7 +42,7 @@ export default function UnknownThreadPanel({ conversation, isMobile, onBack, onL
           onClick={() => setLinkOpen(true)}
           className="h-7 text-xs gap-1.5 shrink-0"
         >
-          <UserPlus className="w-3 h-3" /> Add as customer
+          <UserPlus className="w-3 h-3" /> Add Customer
         </Button>
       </div>
 

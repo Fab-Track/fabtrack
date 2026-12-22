@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
-import { MessageSquare, Mail, Phone, Search, Star, UserPlus } from "lucide-react";
+import { MessageSquare, Mail, Phone, Search, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNowStrict, parseISO, isValid } from "date-fns";
 import { formatPhoneDisplay } from "@/lib/phoneFormat";
@@ -66,13 +66,23 @@ function CustomerRow({ conversation, isSelected, onClick, onToggleStar, onLink }
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-1">
-          <span className={cn(
-            "text-xs font-medium truncate",
-            unreadCount > 0 ? "font-semibold text-foreground" : "text-foreground/80",
-            isSelected && "text-foreground"
-          )}>
-            {displayName}
-          </span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className={cn(
+              "text-xs font-medium truncate",
+              unreadCount > 0 ? "font-semibold text-foreground" : "text-foreground/80",
+              isSelected && "text-foreground"
+            )}>
+              {displayName}
+            </span>
+            {isUnknown && (
+              <button
+                onClick={(e) => { e.stopPropagation(); onLink(); }}
+                className="shrink-0 text-[10px] font-semibold text-primary border border-primary/40 rounded px-1.5 py-0.5 hover:bg-primary/10"
+              >
+                Add Customer
+              </button>
+            )}
+          </div>
           <div className="flex items-center gap-1 shrink-0">
             {lastItem?.at && (
               <span className="text-[10px] text-muted-foreground whitespace-nowrap">{formatTime(lastItem.at)}</span>
@@ -82,15 +92,7 @@ function CustomerRow({ conversation, isSelected, onClick, onToggleStar, onLink }
                 {unreadCount > 9 ? "9+" : unreadCount}
               </span>
             )}
-            {isUnknown ? (
-              <button
-                onClick={(e) => { e.stopPropagation(); onLink(); }}
-                title="Add as customer"
-                className="p-0.5 rounded text-muted-foreground/60 hover:text-primary"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-              </button>
-            ) : (
+            {!isUnknown && (
               <button
                 onClick={(e) => { e.stopPropagation(); onToggleStar(customer); }}
                 title={starred ? "Remove star" : "Star this customer"}
@@ -148,6 +150,14 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
     staleTime: 60000,
   });
 
+  // Every number on file (customer phone + all directory contacts), so an incoming number that
+  // already belongs to a customer resolves to that customer instead of showing as unknown.
+  const { data: phoneIndex = [] } = useQuery({
+    queryKey: ["contact-phone-index"],
+    queryFn: () => base44.entities.ContactPhoneIndex.list("-created_date", 2000),
+    staleTime: 60000,
+  });
+
   const customerMap = useMemo(() => {
     const m = {};
     customers.forEach(c => { m[c.id] = c; });
@@ -171,6 +181,14 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
       return d.length === 11 && d.startsWith("1") ? d.slice(1) : d;
     };
     const customerForPhone = {};
+    const indexName = {};
+    phoneIndex.forEach(row => {
+      const key = tenDigits(row.phone_e164);
+      if (key.length >= 10 && row.customer_id) {
+        if (!customerForPhone[key]) customerForPhone[key] = row.customer_id;
+        if (row.customer_name) indexName[row.customer_id] = row.customer_name;
+      }
+    });
     customers.forEach(c => {
       const add = (p) => {
         const key = tenDigits(p);
@@ -210,6 +228,7 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
       const lastItem = timeline[timeline.length - 1] || null;
       const lastInboundAt = [...timeline].reverse().find(i => i.direction === "inbound")?.at || null;
       const displayName = customerMap[customerId]?.name
+        || indexName[customerId]
         || b.fallbackName
         || formatPhoneDisplay(b.phone)
         || "Unknown number";
@@ -234,7 +253,7 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
         hasEmail: msgs.some(m => m.channel === "Email"),
       };
     });
-  }, [messages, callLogs, customerMap, customers, isOwner, myPhoneNorm]);
+  }, [messages, callLogs, customerMap, customers, phoneIndex, isOwner, myPhoneNorm]);
 
   // Filters only narrow WHICH customers appear; they never change the sort.
   const visible = useMemo(() => {

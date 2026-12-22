@@ -41,6 +41,7 @@ export default function LinkCustomerDialog({ open, onClose, phone, onLinked }) {
 
   function refresh() {
     qc.invalidateQueries({ queryKey: ["customers-list"] });
+    qc.invalidateQueries({ queryKey: ["contact-phone-index"] });
     qc.invalidateQueries({ queryKey: ["commMessages-all"] });
     qc.invalidateQueries({ queryKey: ["callLogs-all"] });
     qc.invalidateQueries({ queryKey: ["conversations"] });
