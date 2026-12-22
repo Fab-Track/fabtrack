@@ -9,6 +9,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { normalizeE164, rowsOf } from '../../shared/telnyx.ts';
 import { rebuildPhoneIndex } from '../../shared/phoneIndex.ts';
+import { resolveConversation, mergeConversations } from '../../shared/conversations.ts';
 
 export default async function (req) {
   try {
@@ -52,8 +53,29 @@ export default async function (req) {
       });
     }
 
-    // Repoint the thread's history at the customer — by number when there is one, by email
-    // address for email-only threads.
+    // Canonical thread: resolve the customer's Conversation, then fold every thread keyed to
+    // this number/email into it, so converting a contact never leaves a duplicate behind.
+    let target = await resolveConversation(base44, {
+      organization_id,
+      customer_id: customer.id,
+      phone,
+      email,
+      contact_name: customer.name,
+    });
+
+    const orphanRows = rowsOf(await base44.asServiceRole.entities.Conversation.filter(
+      phone
+        ? { organization_id, $or: [{ contact_identity: phone }, { contact_phone_e164: phone }] }
+        : { organization_id, contact_identity: email },
+      { limit: 50 },
+    )).filter((c) => c.id !== target.id);
+
+    for (const orphan of orphanRows) {
+      target = await mergeConversations(base44, { source: orphan, target });
+    }
+
+    // Repoint the remaining history at the customer and its thread — by number when there is
+    // one, by email address for email-only threads.
     const msgRows = rowsOf(await base44.asServiceRole.entities.CommMessage.filter(
       phone
         ? { organization_id, customer_id: null, $or: [{ from_phone: phone }, { to_phone: phone }] }
@@ -62,7 +84,12 @@ export default async function (req) {
     ));
     if (msgRows.length) {
       await base44.asServiceRole.entities.CommMessage.bulkUpdate(
-        msgRows.map((m) => ({ id: m.id, customer_id: customer.id, customer_name: customer.name })),
+        msgRows.map((m) => ({
+          id: m.id,
+          customer_id: customer.id,
+          customer_name: customer.name,
+          conversation_id: target.id,
+        })),
       );
     }
 
@@ -75,19 +102,7 @@ export default async function (req) {
       : [];
     if (callRows.length) {
       await base44.asServiceRole.entities.CallLog.bulkUpdate(
-        callRows.map((c) => ({ id: c.id, customer_id: customer.id })),
-      );
-    }
-
-    const convRows = phone
-      ? rowsOf(await base44.asServiceRole.entities.Conversation.filter(
-        { organization_id, contact_phone_e164: phone }, { limit: 50 },
-      ))
-      : [];
-    const stale = convRows.filter((c) => c.customer_id !== customer.id);
-    if (stale.length) {
-      await base44.asServiceRole.entities.Conversation.bulkUpdate(
-        stale.map((c) => ({ id: c.id, customer_id: customer.id })),
+        callRows.map((c) => ({ id: c.id, customer_id: customer.id, conversation_id: target.id })),
       );
     }
 
@@ -97,9 +112,10 @@ export default async function (req) {
     return Response.json({
       ok: true,
       customer,
+      conversation_id: target.id,
       messages: msgRows.length,
       calls: callRows.length,
-      conversations: stale.length,
+      conversations: orphanRows.length,
     });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });

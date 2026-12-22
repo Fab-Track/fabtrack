@@ -153,6 +153,13 @@ export async function resolveConversation(base44, {
         return { ...byPhone, contact_identity: identity };
       }
     }
+  } else {
+    // No customer and no number/address (a legacy template send): one shared unkeyed thread per
+    // org, reused, so repeated writes never pile up empty threads.
+    const unkeyed = rowsOf(await base44.asServiceRole.entities.Conversation.filter(
+      { organization_id, customer_id: null, contact_identity: null }, { limit: 1 },
+    ))[0];
+    if (unkeyed) return unkeyed;
   }
 
   return await base44.asServiceRole.entities.Conversation.create({

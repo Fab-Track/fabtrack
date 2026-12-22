@@ -285,9 +285,16 @@ export default function Sidebar() {
     refetchInterval: 30000,
     enabled: !!user,
   });
-  const { data: customerMessages = [] } = useQuery({
-    queryKey: ["commMessages-sidebar-unread"],
-    queryFn: () => base44.entities.CommMessage.list("-created_date", 200),
+  // Canonical thread unread: the same counter the Conversations list shows and clears on open.
+  const { data: conversationUnread = 0 } = useQuery({
+    queryKey: ["conversations-sidebar-unread"],
+    queryFn: async () => {
+      const page = await base44.entities.Conversation.filter(
+        { unread_count: { $gt: 0 } }, { limit: 500 },
+      );
+      return (Array.isArray(page) ? page : page?.items || [])
+        .reduce((sum, c) => sum + (Number(c.unread_count) || 0), 0);
+    },
     refetchInterval: 30000,
     enabled: !!user,
   });
@@ -307,19 +314,8 @@ export default function Sidebar() {
     ).length;
     return acc + unread;
   }, 0);
-  // Count inbound customer messages that have no subsequent outbound reply
-  const sortedCustomerMsgs = [...customerMessages].sort((a, b) =>
-    ((a.sent_at || a.created_date) || "").localeCompare((b.sent_at || b.created_date) || "")
-  );
-  const customerUnread = sortedCustomerMsgs.filter(m => {
-    if (m.direction !== "inbound") return false;
-    const inTime = new Date(m.sent_at || m.created_date);
-    return !sortedCustomerMsgs.find(out =>
-      out.direction !== "inbound" &&
-      out.customer_id === m.customer_id &&
-      new Date(out.sent_at || out.created_date) > inTime
-    );
-  }).length;
+  // Read straight from the thread rows — no per-load recompute across messages.
+  const customerUnread = conversationUnread;
 
   const sidebarContent = (
     <div className="flex flex-col h-full">

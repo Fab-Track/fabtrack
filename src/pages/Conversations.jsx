@@ -16,16 +16,33 @@ export default function Conversations() {
   const [mobileView, setMobileView] = useState("list"); // "list" | "thread"
   const [syncing, setSyncing] = useState(false);
 
+  // Opening a thread clears its unread badge on the canonical Conversation row.
   const handleSelect = (conv) => {
     setSelectedConv(conv);
     setMobileView("thread");
+    if (conv?.conversationId && conv.unreadCount > 0) {
+      base44.entities.Conversation.update(conv.conversationId, { unread_count: 0 })
+        .then(() => qc.invalidateQueries({ queryKey: ["conversations"] }))
+        .catch(() => {});
+    }
   };
 
   // An unknown number just became a customer: keep the thread open under their name.
-  const handleThreadLinked = (customer) => {
+  const handleThreadLinked = async (customer) => {
     if (!customer?.id) return;
+    qc.invalidateQueries({ queryKey: ["conversations"] });
+    let linked = null;
+    try {
+      const page = await base44.entities.Conversation.filter(
+        { customer_id: customer.id }, { sort: "-last_activity_at", limit: 1 },
+      );
+      linked = (Array.isArray(page) ? page[0] : page?.items?.[0]) || null;
+    } catch {
+      linked = null;
+    }
     setSelectedConv({
-      key: `customer:${customer.id}`,
+      key: linked?.id || `customer:${customer.id}`,
+      conversationId: linked?.id || null,
       customerId: customer.id,
       customer,
       isUnknown: false,

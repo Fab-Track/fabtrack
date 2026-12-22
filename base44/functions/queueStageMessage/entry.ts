@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
+import { recordActivity, resolveConversation } from '../../shared/conversations.ts';
 
 const STAGE_QUEUE_MAP = {
   "New Lead": "New Lead Response",
@@ -142,8 +143,20 @@ Deno.serve(async (req) => {
       }
 
       // Blocked by a compliance gate or the provider: record the reason and carry on.
+      const failedThread = await recordActivity(base44, {
+        organization_id: job.organization_id,
+        customer_id: job.customer_id || null,
+        phone: to || null,
+        contact_name: job.customer_name || null,
+        job_number: job.job_number || null,
+        job_name: job.job_name || null,
+        channel: "SMS",
+        direction: "outbound",
+        preview: smsBody,
+      });
       await base44.asServiceRole.entities.CommMessage.create({
         organization_id: job.organization_id,
+        conversation_id: failedThread.id,
         job_id: job.id,
         job_number: job.job_number,
         job_name: job.job_name,
@@ -166,7 +179,18 @@ Deno.serve(async (req) => {
 
     const body_text = channel === "SMS" ? (template.sms_body || template.email_body) : (template.email_body || template.sms_body);
 
+    // A queued draft belongs to the contact's thread but does not move it to the top.
+    const queuedThread = await resolveConversation(base44, {
+      organization_id: job.organization_id,
+      customer_id: job.customer_id || null,
+      phone: job.lead_customer_phone || null,
+      email: job.lead_customer_email || null,
+      contact_name: job.customer_name || null,
+    });
+
     await base44.asServiceRole.entities.CommMessage.create({
+      organization_id: job.organization_id,
+      conversation_id: queuedThread.id,
       job_id: job.id,
       job_number: job.job_number,
       job_name: job.job_name,

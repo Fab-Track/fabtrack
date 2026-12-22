@@ -93,6 +93,7 @@ async function storeMessage(base44, { msg, account, organizationId, emailToCusto
     direction,
     at: sentAt,
     preview: messagePreview({ body: bodyText, subject: headers.subject, channel: 'Email' }),
+    incrementUnread: direction === 'inbound',
   });
 
   const record = await base44.asServiceRole.entities.CommMessage.create({

@@ -4,26 +4,11 @@ import CustomerCommTab from "@/components/comms/CustomerCommTab";
 import CallButton from "@/components/calls/CallButton";
 import UnknownThreadPanel from "@/components/messaging/UnknownThreadPanel";
 
-// The thread's own number: the counterpart on the most recent message or call that has one.
+// The thread's own number: the contact's phone from the canonical Conversation row.
 function resolveThreadPhone(conversation) {
-  const msgs = [...(conversation?.msgs || [])].sort((a, b) =>
-    ((b.sent_at || b.created_date) || "").localeCompare((a.sent_at || a.created_date) || "")
-  );
-  for (const m of msgs) {
-    const phone = m.direction === "inbound" ? m.from_phone : m.to_phone;
-    if (phone) return phone;
-  }
-
-  // Call-only customers have no messages — fall back to the call's other party.
-  const calls = [...(conversation?.calls || [])].sort((a, b) =>
-    ((b.started_at || b.created_date) || "").localeCompare((a.started_at || a.created_date) || "")
-  );
-  for (const c of calls) {
-    const phone = c.direction === "inbound" ? c.from_e164 : c.to_e164;
-    if (phone) return phone;
-  }
-
-  return null;
+  if (conversation?.phone) return conversation.phone;
+  const identity = conversation?.contact_identity || "";
+  return identity && !identity.includes("@") ? identity : null;
 }
 
 export default function CustomerConversationPanel({ customer, conversation = null, isMobile, onBack, onLinked }) {
@@ -67,6 +52,7 @@ export default function CustomerConversationPanel({ customer, conversation = nul
       <div className="flex-1 overflow-hidden">
         <CustomerCommTab
           customer={customer}
+          conversationId={conversation?.conversationId || null}
           callButton={
             threadPhone ? (
               <CallButton customer={customer} conversationPhone={threadPhone} />

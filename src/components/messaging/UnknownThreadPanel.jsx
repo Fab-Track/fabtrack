@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { base44 } from "@/api/base44Client";
 import { ArrowLeft, MessageSquare, Phone, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -16,7 +18,15 @@ export default function UnknownThreadPanel({ conversation, isMobile, onBack, onL
   const phone = conversation?.phone || null;
   const email = conversation?.email || null;
   const label = formatPhoneDisplay(phone) || email || "Unknown number";
-  const calls = conversation?.calls || [];
+
+  // Calls of this thread, read by conversation_id from the canonical row.
+  const { data: calls = [] } = useQuery({
+    queryKey: ["callLogs", "conversation", conversation?.conversationId],
+    queryFn: () => base44.entities.CallLog.filter(
+      { conversation_id: conversation.conversationId }, "-started_at", 100,
+    ),
+    enabled: !!conversation?.conversationId,
+  });
 
   const TABS = [
     { id: "SMS", label: "SMS", icon: MessageSquare },

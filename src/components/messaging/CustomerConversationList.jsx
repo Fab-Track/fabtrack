@@ -6,8 +6,7 @@ import { cn } from "@/lib/utils";
 import { formatDistanceToNowStrict, parseISO, isValid } from "date-fns";
 import { formatPhoneDisplay } from "@/lib/phoneFormat";
 import { toast } from "sonner";
-import { mergeTimeline, countUnread, callPreview } from "@/lib/conversationActivity";
-import { CHANNEL_META, channelKeyOf } from "@/lib/channelStyles";
+import { CHANNEL_META } from "@/lib/channelStyles";
 import LinkCustomerDialog from "@/components/messaging/LinkCustomerDialog";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -37,22 +36,20 @@ function formatTime(dateStr) {
 }
 
 function CustomerRow({ conversation, isSelected, onClick, onToggleStar, onLink }) {
-  const { customer, lastItem, unreadCount, displayName, isUnknown } = conversation;
-  const starred = !!customer?.is_starred;
+  const { displayName, isUnknown, unreadCount } = conversation;
+  const starred = !!conversation.starred;
 
-  // The most recent activity's channel drives both the row icon and the preview prefix.
-  const channel = channelKeyOf(lastItem);
-  const channelMeta = channel ? CHANNEL_META[channel] : null;
+  // The thread's stored newest channel drives both the row icon and the preview prefix.
+  const channelMeta = conversation.channel ? CHANNEL_META[conversation.channel] : null;
   const Icon = channelMeta?.Icon || MessageSquare;
 
-  // Preview text = the single most recent activity of any type.
   const preview = useMemo(() => {
-    if (!lastItem) return "";
-    const label = channelKeyOf(lastItem);
-    if (lastItem.kind === "call") return `${label} - ${callPreview(lastItem.raw)}`;
-    const text = lastItem.raw.body || lastItem.raw.subject || "";
-    return `${label} - ${lastItem.direction !== "inbound" ? "You: " : ""}${text}`;
-  }, [lastItem]);
+    const text = conversation.preview || "";
+    if (!text) return "";
+    const label = channelMeta?.label || "Message";
+    const you = conversation.direction === "outbound" ? "You: " : "";
+    return `${label} - ${you}${text}`;
+  }, [conversation.preview, conversation.direction, channelMeta]);
 
   return (
     <div
@@ -90,8 +87,10 @@ function CustomerRow({ conversation, isSelected, onClick, onToggleStar, onLink }
             )}
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            {lastItem?.at && (
-              <span className="text-[10px] text-muted-foreground whitespace-nowrap">{formatTime(lastItem.at)}</span>
+            {conversation.lastActivityAt && (
+              <span className="text-[10px] text-muted-foreground whitespace-nowrap">
+                {formatTime(conversation.lastActivityAt)}
+              </span>
             )}
             {unreadCount > 0 && (
               <span className="bg-orange-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center">
@@ -100,8 +99,8 @@ function CustomerRow({ conversation, isSelected, onClick, onToggleStar, onLink }
             )}
             {!isUnknown && (
               <button
-                onClick={(e) => { e.stopPropagation(); onToggleStar(customer); }}
-                title={starred ? "Remove star" : "Star this customer"}
+                onClick={(e) => { e.stopPropagation(); onToggleStar(conversation); }}
+                title={starred ? "Remove star" : "Star this conversation"}
                 className={cn(
                   "p-0.5 rounded transition-colors",
                   starred ? "text-amber-500" : "text-muted-foreground/40 hover:text-amber-500"
@@ -119,9 +118,9 @@ function CustomerRow({ conversation, isSelected, onClick, onToggleStar, onLink }
         )}
 
         {/* Job tag */}
-        {lastItem?.raw?.job_number && (
+        {conversation.jobNumber && (
           <span className="inline-block mt-0.5 text-[10px] px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-700 font-medium truncate max-w-full">
-            {lastItem.raw.job_number}
+            {conversation.jobNumber}
           </span>
         )}
       </div>
@@ -138,15 +137,12 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
 
   const isOwner = ["admin", "owner"].includes(currentUser?.role?.toLowerCase() || "");
 
-  const { data: messages = [], isLoading } = useQuery({
-    queryKey: ["commMessages-all"],
-    queryFn: () => base44.entities.CommMessage.list("-created_date", 500),
-    refetchInterval: 15000,
-  });
-
-  const { data: callLogs = [] } = useQuery({
-    queryKey: ["callLogs-all"],
-    queryFn: () => base44.entities.CallLog.list("-started_at", 500),
+  // The left list reads the canonical Conversation rows directly — no grouping or recompute
+  // across CommMessage/CallLog on load. The server sorts on last_activity_at.
+  const { data: conversationRows = [], isLoading } = useQuery({
+    queryKey: ["conversations"],
+    queryFn: () => base44.entities.Conversation.filter({}, { sort: "-last_activity_at", limit: 500 }),
+    select: (page) => (Array.isArray(page) ? page : page?.items || []),
     refetchInterval: 15000,
   });
 
@@ -156,11 +152,11 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
     staleTime: 60000,
   });
 
-  // Every number on file (customer phone + all directory contacts), so an incoming number that
-  // already belongs to a customer resolves to that customer instead of showing as unknown.
-  const { data: phoneIndex = [] } = useQuery({
-    queryKey: ["contact-phone-index"],
-    queryFn: () => base44.entities.ContactPhoneIndex.list("-created_date", 2000),
+  // A staff member assigned one shop number only sees that number's threads (plus email-only
+  // threads, which carry no shop number).
+  const { data: phoneNumbers = [] } = useQuery({
+    queryKey: ["twilio-phone-numbers"],
+    queryFn: () => base44.entities.TwilioPhoneNumber.list("-is_main", 100),
     staleTime: 60000,
   });
 
@@ -170,107 +166,58 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
     return m;
   }, [customers]);
 
-  const normalizePhone = (p) => (p || "").replace(/\D/g, "");
-  const myPhoneNorm = normalizePhone(myAssignedNumber || "");
+  const myNumberId = useMemo(() => {
+    const digits = (p) => (p || "").replace(/\D/g, "");
+    const mine = digits(myAssignedNumber);
+    if (!mine) return null;
+    return phoneNumbers.find(p => digits(p.phone_number) === mine)?.id || null;
+  }, [phoneNumbers, myAssignedNumber]);
 
-  // One row per customer — plus one per unknown number, so a first-time texter or caller is
-  // never invisible just because they aren't on file yet.
   const conversations = useMemo(() => {
-    const onMyNumber = (from, to) => {
-      if (isOwner || !myPhoneNorm) return true;
-      return normalizePhone(from) === myPhoneNorm || normalizePhone(to) === myPhoneNorm;
-    };
+    return conversationRows
+      .filter(conv => {
+        if (isOwner || !myNumberId) return true;
+        return !conv.phone_number_id || conv.phone_number_id === myNumberId;
+      })
+      .map(conv => {
+        const customer = conv.customer_id
+          ? (customerMap[conv.customer_id] || { id: conv.customer_id, name: conv.contact_name || "Customer" })
+          : null;
+        const identity = conv.contact_identity || "";
+        const phone = conv.contact_phone_e164 || (identity && !identity.includes("@") ? identity : null);
+        const email = identity.includes("@") ? identity : null;
+        const displayName = customer?.name
+          || conv.contact_name
+          || formatPhoneDisplay(phone)
+          || email
+          || "Unknown number";
 
-    // A number already saved on a customer (primary or any contact) belongs to that customer.
-    const tenDigits = (p) => {
-      const d = normalizePhone(p);
-      return d.length === 11 && d.startsWith("1") ? d.slice(1) : d;
-    };
-    const customerForPhone = {};
-    const indexName = {};
-    phoneIndex.forEach(row => {
-      const key = tenDigits(row.phone_e164);
-      if (key.length >= 10 && row.customer_id) {
-        if (!customerForPhone[key]) customerForPhone[key] = row.customer_id;
-        if (row.customer_name) indexName[row.customer_id] = row.customer_name;
-      }
-    });
-    customers.forEach(c => {
-      const add = (p) => {
-        const key = tenDigits(p);
-        if (key.length >= 10 && !customerForPhone[key]) customerForPhone[key] = c.id;
-      };
-      add(c.phone);
-      (c.contacts || []).forEach(ct => add(ct.phone));
-    });
+        return {
+          key: conv.id,
+          conversationId: conv.id,
+          customerId: conv.customer_id || null,
+          customer,
+          isUnknown: !conv.customer_id,
+          phone,
+          email,
+          displayName,
+          jobNumber: conv.job_number || null,
+          channel: conv.last_activity_channel || null,
+          preview: conv.last_activity_preview || "",
+          direction: conv.last_activity_direction || null,
+          lastActivityAt: conv.last_activity_at || null,
+          lastInboundAt: conv.last_activity_direction === "inbound" ? (conv.last_activity_at || null) : null,
+          unreadCount: Number(conv.unread_count) || 0,
+          awaiting: conv.last_activity_direction === "inbound",
+          hasCalls: !!conv.has_calls,
+          hasSMS: !!conv.has_sms,
+          hasEmail: !!conv.has_email,
+          starred: !!conv.is_starred,
+        };
+      });
+  }, [conversationRows, customerMap, isOwner, myNumberId]);
 
-    const buckets = {};
-    // Email-only traffic carries no phone, so it is bucketed by the counterpart's email address
-    // instead — otherwise every phoneless email collapses into one anonymous "Unknown number" row.
-    const bucketFor = (customerId, phone, fallbackName, email) => {
-      const matchedId = customerId || customerForPhone[tenDigits(phone)] || null;
-      const emailKey = String(email || "").trim().toLowerCase();
-      const key = matchedId
-        ? `customer:${matchedId}`
-        : phone ? `phone:${tenDigits(phone)}` : `email:${emailKey}`;
-      if (!buckets[key]) {
-        buckets[key] = { key, customerId: matchedId, phone: phone || null, email: emailKey || null, msgs: [], calls: [], fallbackName: null };
-      }
-      if (!buckets[key].phone && phone) buckets[key].phone = phone;
-      if (!buckets[key].email && emailKey) buckets[key].email = emailKey;
-      if (!buckets[key].fallbackName && fallbackName) buckets[key].fallbackName = fallbackName;
-      return buckets[key];
-    };
-
-    messages.forEach(msg => {
-      if (!onMyNumber(msg.from_phone, msg.to_phone)) return;
-      const other = msg.direction === "inbound" ? msg.from_phone : msg.to_phone;
-      const otherEmail = msg.direction === "inbound" ? msg.from_email : msg.to_email;
-      bucketFor(msg.customer_id, other, msg.customer_name, otherEmail).msgs.push(msg);
-    });
-
-    callLogs.forEach(call => {
-      if (!onMyNumber(call.from_e164, call.to_e164)) return;
-      const other = call.direction === "inbound" ? call.from_e164 : call.to_e164;
-      bucketFor(call.customer_id, other, null).calls.push(call);
-    });
-
-    return Object.values(buckets).map(b => {
-      const { customerId, msgs, calls } = b;
-      const timeline = mergeTimeline(msgs, calls);
-      const lastItem = timeline[timeline.length - 1] || null;
-      const lastInboundAt = [...timeline].reverse().find(i => i.direction === "inbound")?.at || null;
-      const displayName = customerMap[customerId]?.name
-        || indexName[customerId]
-        || b.fallbackName
-        || formatPhoneDisplay(b.phone)
-        || b.email
-        || "Unknown number";
-
-      return {
-        key: b.key,
-        customerId,
-        isUnknown: !customerId,
-        phone: b.phone,
-        email: b.email,
-        displayName,
-        customer: customerId ? (customerMap[customerId] || { id: customerId, name: displayName }) : null,
-        msgs,
-        calls,
-        timeline,
-        lastItem,
-        lastActivityAt: lastItem?.at || null,
-        lastInboundAt,
-        unreadCount: countUnread(timeline),
-        awaiting: lastItem?.direction === "inbound",
-        hasCalls: calls.length > 0,
-        hasSMS: msgs.some(m => m.channel === "SMS"),
-        hasEmail: msgs.some(m => m.channel === "Email"),
-      };
-    });
-  }, [messages, callLogs, customerMap, customers, phoneIndex, isOwner, myPhoneNorm]);
-
-  // Filters only narrow WHICH customers appear; they never change the sort.
+  // Filters only narrow WHICH conversations appear; they never change the sort.
   const visible = useMemo(() => {
     let result = conversations;
 
@@ -279,16 +226,13 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
     else if (activeFilter === "Email") result = result.filter(c => c.hasEmail);
     else if (activeFilter === "unread") result = result.filter(c => c.unreadCount > 0);
     else if (activeFilter === "awaiting") result = result.filter(c => c.awaiting);
-    else if (activeFilter === "starred") result = result.filter(c => !!c.customer?.is_starred);
+    else if (activeFilter === "starred") result = result.filter(c => c.starred);
 
     if (search.trim()) {
       const q = search.toLowerCase();
-      result = result.filter(c => {
-        const preview = c.lastItem?.kind === "call"
-          ? callPreview(c.lastItem.raw)
-          : (c.lastItem?.raw?.body || c.lastItem?.raw?.subject || "");
-        return c.displayName?.toLowerCase().includes(q) || preview.toLowerCase().includes(q);
-      });
+      result = result.filter(c =>
+        c.displayName?.toLowerCase().includes(q) || (c.preview || "").toLowerCase().includes(q)
+      );
     }
 
     const sorted = [...result];
@@ -307,12 +251,11 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
     return sorted;
   }, [conversations, activeFilter, sortBy, search]);
 
-  async function handleToggleStar(customer) {
-    if (!customer?.id) return;
+  async function handleToggleStar(conversation) {
+    if (!conversation?.conversationId) return;
     try {
-      await base44.entities.Customer.update(customer.id, { is_starred: !customer.is_starred });
-      qc.invalidateQueries({ queryKey: ["customers-list"] });
-      qc.invalidateQueries({ queryKey: ["customer", customer.id] });
+      await base44.entities.Conversation.update(conversation.conversationId, { is_starred: !conversation.starred });
+      qc.invalidateQueries({ queryKey: ["conversations"] });
     } catch {
       toast.error("Could not update star");
     }

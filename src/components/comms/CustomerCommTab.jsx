@@ -9,7 +9,7 @@ import CustomerSMSThread from "./CustomerSMSThread";
 import MessageComposerModal from "./MessageComposerModal";
 import CallThreadView from "./CallThreadView";
 import UnifiedTimeline from "./UnifiedTimeline";
-import { useCustomerStar } from "@/hooks/useCustomerStar";
+import { useConversationStar } from "@/hooks/useConversationStar";
 import EmailThreadView from "./EmailThreadView";
 import EmailReplyComposer from "./EmailReplyComposer";
 import { useEmailThreads } from "./useEmailThreads";
@@ -134,22 +134,40 @@ function AllChannelView({ customer, messages, callLogs }) {
 }
 
 // ── Main Component ────────────────────────────────────────────────────────────
-export default function CustomerCommTab({ customer, callButton = null }) {
+export default function CustomerCommTab({ customer, callButton = null, conversationId = null }) {
   const [activeChannel, setActiveChannel] = useState("SMS");
   const [composerOpen, setComposerOpen] = useState(false);
-  const { starred, toggle: toggleStar } = useCustomerStar(customer?.id);
 
-  const { data: messages = [] } = useQuery({
-    queryKey: ["commMessages", customer?.id],
-    queryFn: () => base44.entities.CommMessage.filter({ customer_id: customer.id }),
+  // The customer's canonical thread, when the page didn't hand one over (customer profile page).
+  const { data: resolvedConversation } = useQuery({
+    queryKey: ["conversation", "customer", customer?.id],
+    queryFn: () => base44.entities.Conversation.filter(
+      { customer_id: customer.id }, { sort: "-last_activity_at", limit: 1 },
+    ),
+    select: (page) => (Array.isArray(page) ? page[0] : page?.items?.[0]) || null,
     enabled: !!customer?.id,
+  });
+
+  const threadId = conversationId || resolvedConversation?.id || null;
+  const { starred, toggle: toggleStar } = useConversationStar(threadId);
+
+  // The open thread's items, read by conversation_id. Before the thread resolves, the customer's
+  // own rows are shown so history is never hidden.
+  const { data: messages = [] } = useQuery({
+    queryKey: ["commMessages", "thread", threadId || customer?.id],
+    queryFn: () => threadId
+      ? base44.entities.CommMessage.filter({ conversation_id: threadId })
+      : base44.entities.CommMessage.filter({ customer_id: customer.id }),
+    enabled: !!threadId || !!customer?.id,
     refetchInterval: 15000,
   });
 
   const { data: callLogs = [] } = useQuery({
-    queryKey: ["callLogs", "customer", customer?.id],
-    queryFn: () => base44.entities.CallLog.filter({ customer_id: customer.id }, "-started_at", 100),
-    enabled: !!customer?.id,
+    queryKey: ["callLogs", "thread", threadId || customer?.id],
+    queryFn: () => threadId
+      ? base44.entities.CallLog.filter({ conversation_id: threadId }, "-started_at", 100)
+      : base44.entities.CallLog.filter({ customer_id: customer.id }, "-started_at", 100),
+    enabled: !!threadId || !!customer?.id,
     refetchInterval: 30000,
   });
 

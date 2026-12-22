@@ -13,6 +13,7 @@
 
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { normalizeE164, json, b64Encode, telnyx } from '../../shared/telnyx.ts';
+import { recordActivity } from '../../shared/conversations.ts';
 
 export default async function (req) {
   try {
@@ -76,6 +77,19 @@ export default async function (req) {
       if (customer?.organization_id === organization_id) customer_name = customer.name || null;
     }
 
+    // Canonical thread for this contact: one Conversation per customer, else per number.
+    // The outbound call is the thread's newest activity.
+    const conversation = await recordActivity(base44, {
+      organization_id,
+      customer_id,
+      phone: toCustomer,
+      phone_number_id: bizNumber.id,
+      contact_name: customer_name,
+      channel: "Call",
+      direction: "outbound",
+      preview: "Outgoing call",
+    });
+
     const clientState = b64Encode(JSON.stringify({
       purpose: "click_to_call_legA",
       organization_id,
@@ -84,7 +98,7 @@ export default async function (req) {
       to_customer_e164: toCustomer,
       customer_name,
       employee_id,
-      conversation_id,
+      conversation_id: conversation.id,
       job_id,
       customer_id,
       record: !!profile.recording_enabled,
@@ -105,7 +119,7 @@ export default async function (req) {
 
     await base44.asServiceRole.entities.CallLog.create({
       organization_id,
-      conversation_id,
+      conversation_id: conversation.id,
       customer_id,
       job_id,
       initiated_by_employee_id: employee_id,
