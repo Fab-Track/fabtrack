@@ -133,6 +133,7 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState("all");
   const [sortBy, setSortBy] = useState("recent");
+  const [jobFilter, setJobFilter] = useState("all");
   const [linkTarget, setLinkTarget] = useState(null);
 
   const isOwner = ["admin", "owner"].includes(currentUser?.role?.toLowerCase() || "");
@@ -201,7 +202,9 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
           phone,
           email,
           displayName,
+          jobId: conv.job_id || null,
           jobNumber: conv.job_number || null,
+          jobName: conv.job_name || null,
           channel: conv.last_activity_channel || null,
           preview: conv.last_activity_preview || "",
           direction: conv.last_activity_direction || null,
@@ -217,6 +220,20 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
       });
   }, [conversationRows, customerMap, isOwner, myNumberId]);
 
+  // The jobs that actually appear on threads, so the filter only offers real choices.
+  const jobOptions = useMemo(() => {
+    const map = new Map();
+    conversations.forEach((c) => {
+      if (!c.jobId) return;
+      const label = c.jobNumber
+        ? `${c.jobNumber}${c.jobName ? ` — ${c.jobName}` : ""}`
+        : (c.jobName || "Job");
+      map.set(c.jobId, label);
+    });
+    return [...map.entries()].map(([id, label]) => ({ id, label }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [conversations]);
+
   // Filters only narrow WHICH conversations appear; they never change the sort.
   const visible = useMemo(() => {
     let result = conversations;
@@ -227,6 +244,8 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
     else if (activeFilter === "unread") result = result.filter(c => c.unreadCount > 0);
     else if (activeFilter === "awaiting") result = result.filter(c => c.awaiting);
     else if (activeFilter === "starred") result = result.filter(c => c.starred);
+
+    if (jobFilter !== "all") result = result.filter(c => c.jobId === jobFilter);
 
     if (search.trim()) {
       const q = search.toLowerCase();
@@ -249,7 +268,7 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
       sorted.sort((a, b) => (b.lastActivityAt || "").localeCompare(a.lastActivityAt || ""));
     }
     return sorted;
-  }, [conversations, activeFilter, sortBy, search]);
+  }, [conversations, activeFilter, sortBy, search, jobFilter]);
 
   async function handleToggleStar(conversation) {
     if (!conversation?.conversationId) return;
@@ -321,6 +340,23 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
             </SelectContent>
           </Select>
         </div>
+
+        {/* Job filter */}
+        {jobOptions.length > 0 && (
+          <div className="mt-1.5">
+            <Select value={jobFilter} onValueChange={setJobFilter}>
+              <SelectTrigger className="h-7 text-[11px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all" className="text-xs">All jobs</SelectItem>
+                {jobOptions.map(j => (
+                  <SelectItem key={j.id} value={j.id} className="text-xs">{j.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
       </div>
 
       {/* Conversation list */}

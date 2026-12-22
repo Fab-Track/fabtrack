@@ -376,6 +376,11 @@ export default function InvoiceReviewSend({
           html,
           text: finalBody,
           purpose: "invoice",
+          customer_id: customer?.id || null,
+          to_name: customer?.name || null,
+          job_id: job?.id || null,
+          job_number: job?.job_number || null,
+          job_name: job?.job_name || null,
         });
         if (!resp.data?.ok) {
           if (resp.data?.code === "email_not_configured") {

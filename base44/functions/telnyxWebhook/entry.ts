@@ -18,7 +18,7 @@
 
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { normalizeE164, rowsOf, json, b64Encode, b64Decode, telnyx, recordingDownloadUrl } from '../../shared/telnyx.ts';
-import { recordActivity, refreshFromCall } from '../../shared/conversations.ts';
+import { recordActivity, refreshFromCall, threadJobFields } from '../../shared/conversations.ts';
 import { ensureValidToken, buildRawEmail, sendGmailMessage } from '../../shared/gmail.js';
 
 const TELNYX_API = "https://api.telnyx.com/v2";
@@ -231,11 +231,18 @@ async function handleInboundMessage({ organization_id, phoneNumber, payload }) {
     incrementUnread: true,
   });
 
+  // Inbound is never guessed onto a job: the thread's own job, else the customer's sole active
+  // job. Zero or several jobs -> the message stays unlinked.
+  const job = await threadJobFields(base44, conversation);
+
   await base44.asServiceRole.entities.CommMessage.create({
     organization_id,
     conversation_id: conversation.id,
     customer_id: match?.customer_id || null,
     customer_name: match?.customer_name || null,
+    job_id: job.job_id,
+    job_number: job.job_number,
+    job_name: job.job_name,
     from_name: match?.contact_name || match?.customer_name || null, // who actually texted
     channel: payload.media?.length ? "MMS" : "SMS",
     direction: "inbound",
@@ -351,10 +358,15 @@ async function handleInboundCall({ organization_id, phoneNumber, payload }) {
 
   // Write the CallLog in "ringing" so the UI shows a live call. Later call.* events
   // (answered/hangup/recording.saved) update this row — match by call_control_id.
+  const job = await threadJobFields(base44, conversation);
+
   const callLog = await base44.asServiceRole.entities.CallLog.create({
     organization_id,
     conversation_id: conversation.id,
     customer_id: match?.customer_id || null,
+    job_id: job.job_id,
+    job_number: job.job_number,
+    job_name: job.job_name,
     phone_number_id: phoneNumber.id,
     direction: "inbound",
     from_e164: fromE164,

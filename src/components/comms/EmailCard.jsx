@@ -26,6 +26,11 @@ export default function EmailCard({ msg, customerName, className }) {
         <div className="px-3.5 py-2.5">
           <div className="flex items-center gap-1.5 mb-1.5">
             <ChannelChip channel="Email" />
+            {msg.job_number && (
+              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-700 font-medium whitespace-nowrap">
+                {msg.job_number}
+              </span>
+            )}
             <span className="ml-auto text-[10px] text-muted-foreground whitespace-nowrap">
               {at && isValid(parseISO(at)) ? format(parseISO(at), "MMM d, h:mm a") : ""}
             </span>

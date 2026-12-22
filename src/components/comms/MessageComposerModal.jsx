@@ -270,6 +270,10 @@ export default function MessageComposerModal({ open, onClose, job, customer, pre
           subject,
           body: body,
           from_name: actualFromName,
+          customer_id: customer?.id || null,
+          job_id: job?.id || null,
+          job_number: job?.job_number || null,
+          job_name: job?.job_name || null,
         });
         sendOk = !!resp.data?.ok;
         sendError = resp.data?.error || "Unknown error";

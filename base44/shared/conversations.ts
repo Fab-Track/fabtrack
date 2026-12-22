@@ -72,6 +72,46 @@ function newestFirst(a, b) {
   return String(b || "").localeCompare(String(a || ""));
 }
 
+// The job context stamped on a message/call and kept as the thread's primary job.
+export function jobFields(job) {
+  if (!job?.id) return { job_id: null, job_number: null, job_name: null };
+  return {
+    job_id: job.id,
+    job_number: job.job_number || null,
+    job_name: job.job_name || null,
+  };
+}
+
+// The customer's single active job — null when there are none or several (never guess).
+export async function soleActiveJob(base44, { organization_id, customer_id }) {
+  if (!customer_id) return null;
+  const rows = rowsOf(await base44.asServiceRole.entities.Job.filter(
+    { organization_id, customer_id }, { limit: 50 },
+  )).filter((job) => !job.is_archived);
+  return rows.length === 1 ? rows[0] : null;
+}
+
+// Job fields to stamp on an INBOUND item: the thread's own primary job when one is set,
+// else the customer's sole active job (written to the thread). Zero or several -> nothing.
+export async function threadJobFields(base44, conversation) {
+  if (!conversation) return { job_id: null, job_number: null, job_name: null };
+  if (conversation.job_id) {
+    return {
+      job_id: conversation.job_id,
+      job_number: conversation.job_number || null,
+      job_name: conversation.job_name || null,
+    };
+  }
+  const job = await soleActiveJob(base44, {
+    organization_id: conversation.organization_id,
+    customer_id: conversation.customer_id,
+  });
+  if (!job) return { job_id: null, job_number: null, job_name: null };
+  const fields = jobFields(job);
+  await base44.asServiceRole.entities.Conversation.update(conversation.id, fields);
+  return fields;
+}
+
 // A number already on file (primary customer phone or any directory contact) belongs to that customer.
 export async function customerForPhone(base44, { organization_id, phone }) {
   if (!phone) return null;
@@ -188,6 +228,7 @@ export async function recordActivity(base44, {
   email = null,
   phone_number_id = null,
   contact_name = null,
+  job_id = null,
   job_number = null,
   job_name = null,
   channel,
@@ -212,6 +253,14 @@ export async function recordActivity(base44, {
     has_calls: !!conversation.has_calls || channel === "Call",
     unread_count: incrementUnread ? unread + 1 : (direction === "outbound" ? 0 : unread),
   };
+
+  // A send that came from a job stamps the thread's primary job, so the thread keeps its job
+  // context even when the customer has several jobs.
+  if (job_id) {
+    patch.job_id = job_id;
+    if (job_number) patch.job_number = job_number;
+    if (job_name) patch.job_name = job_name;
+  }
 
   if (isNewest) {
     patch.last_activity_at = when;

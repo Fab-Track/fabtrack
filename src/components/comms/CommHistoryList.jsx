@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { Badge } from "@/components/ui/badge";
-import { MessageSquare, Mail, ChevronDown, ChevronUp, CheckCircle2, Clock, XCircle, AlertTriangle } from "lucide-react";
+import { MessageSquare, Mail, Phone, ChevronDown, ChevronUp, CheckCircle2, Clock, XCircle, AlertTriangle } from "lucide-react";
 import { format, parseISO, isValid } from "date-fns";
 
 const STATUS_CONFIG = {
@@ -61,6 +61,40 @@ function CommRow({ msg }) {
   );
 }
 
+// A call on the job reads alongside its messages, so the job's communications are complete.
+function CallRow({ log }) {
+  const at = log.started_at || log.created_date;
+  const inbound = log.direction === "inbound";
+  const label = log.status === "missed" ? "Missed"
+    : log.status === "voicemail" ? "Voicemail"
+    : log.status === "answered" ? "Answered" : "Call";
+  const secs = Number(log.duration_seconds) || 0;
+  const duration = secs > 0 ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : null;
+
+  return (
+    <div className="border-b last:border-0 px-4 py-3 hover:bg-muted/20">
+      <div className="flex items-start gap-3">
+        <div className="mt-0.5 p-1.5 rounded-md bg-amber-50 text-amber-600">
+          <Phone className="w-3.5 h-3.5" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-sm font-medium">{inbound ? log.from_e164 : log.to_e164}</span>
+            <Badge variant="outline" className="text-[10px] px-1.5">{label}</Badge>
+            {duration && <span className="text-[11px] text-muted-foreground">{duration}</span>}
+            <span className="text-xs text-muted-foreground ml-auto">
+              {at && isValid(parseISO(at)) ? format(parseISO(at), "MMM d, h:mm a") : ""}
+            </span>
+          </div>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {inbound ? "Incoming call" : "Outgoing call"}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function CommHistoryList({ jobId, customerId, channelFilter }) {
   const { data: messages = [], isLoading } = useQuery({
     queryKey: ["commMessages", jobId, customerId],
@@ -73,16 +107,25 @@ export default function CommHistoryList({ jobId, customerId, channelFilter }) {
     refetchInterval: 30000,
   });
 
+  // A job's communications include its calls.
+  const { data: callLogs = [] } = useQuery({
+    queryKey: ["commCalls", jobId],
+    queryFn: () => base44.entities.CallLog.filter({ job_id: jobId }, "-started_at", 100),
+    enabled: !!jobId,
+    refetchInterval: 30000,
+  });
+
   const filtered = channelFilter
     ? messages.filter(m => m.channel === channelFilter)
     : messages;
 
-  const sorted = [...filtered].sort((a, b) =>
-    ((b.sent_at || b.created_date) || "").localeCompare((a.sent_at || a.created_date) || "")
-  );
+  const rows = [
+    ...filtered.map(m => ({ kind: "message", at: m.sent_at || m.created_date || "", item: m })),
+    ...(channelFilter ? [] : callLogs.map(c => ({ kind: "call", at: c.started_at || c.created_date || "", item: c }))),
+  ].sort((a, b) => b.at.localeCompare(a.at));
 
   if (isLoading) return <p className="text-sm text-muted-foreground p-4">Loading…</p>;
-  if (sorted.length === 0) return (
+  if (rows.length === 0) return (
 
     <div className="text-center py-12 text-muted-foreground">
       <MessageSquare className="w-8 h-8 mx-auto mb-2 opacity-30" />
@@ -92,7 +135,9 @@ export default function CommHistoryList({ jobId, customerId, channelFilter }) {
 
   return (
     <div className="divide-y">
-      {sorted.map(msg => <CommRow key={msg.id} msg={msg} />)}
+      {rows.map(row => row.kind === "call"
+        ? <CallRow key={row.item.id} log={row.item} />
+        : <CommRow key={row.item.id} msg={row.item} />)}
     </div>
   );
 }

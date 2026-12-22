@@ -14,6 +14,10 @@ export default async function(req) {
     const body = await req.json();
     message_id = body.message_id || null;
     const { email_account_id, to_email, to_name, subject, body: messageBody, from_name } = body;
+    // Job context, only when the send actually started from a job.
+    const job_id = body.job_id || null;
+    const job_number = body.job_number || null;
+    const job_name = body.job_name || null;
 
     if (!email_account_id) return Response.json({ error: 'email_account_id required' }, { status: 400 });
     if (!to_email) return Response.json({ error: 'Recipient email required' }, { status: 400 });
@@ -80,6 +84,9 @@ export default async function(req) {
           customer_id: body.customer_id || existing.customer_id || null,
           email: to_email,
           contact_name: to_name || existing.customer_name || null,
+          job_id,
+          job_number,
+          job_name,
           channel: 'Email',
           direction: 'outbound',
           at: sentAt,
@@ -103,6 +110,9 @@ export default async function(req) {
         customer_id: body.customer_id || null,
         email: to_email,
         contact_name: to_name || null,
+        job_id,
+        job_number,
+        job_name,
         channel: 'Email',
         direction: 'outbound',
         at: sentAt,
@@ -112,6 +122,9 @@ export default async function(req) {
         organization_id: user.organization_id,
         conversation_id: conversation.id,
         customer_id: body.customer_id || conversation.customer_id || null,
+        job_id,
+        job_number,
+        job_name,
         channel: 'Email',
         direction: 'outbound',
         status: 'sent',

@@ -13,10 +13,10 @@ import { toast } from "sonner";
 import { useAssignedSmsNumber, formatPhone } from "@/lib/useAssignedSmsNumber";
 import { smsFailureMessage } from "@/lib/smsSendErrors";
 
-function JobTagPill({ jobNumber, jobName }) {
+function JobTagPill({ jobNumber, jobName, align = "end" }) {
   if (!jobNumber) return null;
   return (
-    <div className="flex justify-end mb-1">
+    <div className={`flex mb-1 ${align === "start" ? "justify-start" : "justify-end"}`}>
       <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-medium">
         {jobNumber}{jobName ? ` — ${jobName}` : ""}
       </span>
@@ -37,9 +37,9 @@ function MessageBubble({ msg, customerName }) {
 
   return (
     <div className={`flex flex-col ${isInbound ? "items-start" : "items-end"} mb-3`}>
-      {/* Job tag above outbound messages */}
-      {!isInbound && msg.job_number && (
-        <JobTagPill jobNumber={msg.job_number} jobName={msg.job_name} />
+      {/* Job tag above any message that carries a job */}
+      {msg.job_number && (
+        <JobTagPill jobNumber={msg.job_number} jobName={msg.job_name} align={isInbound ? "start" : "end"} />
       )}
 
       <div className={`max-w-[75%] ${isInbound ? "" : ""}`}>

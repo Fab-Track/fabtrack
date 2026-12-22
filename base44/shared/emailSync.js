@@ -22,7 +22,7 @@ import {
   extractDisplayName,
   extractMessageBody,
 } from './gmail.js';
-import { recordActivity, messagePreview } from './conversations.ts';
+import { recordActivity, messagePreview, threadJobFields } from './conversations.ts';
 
 const BATCH_SIZE = 6;
 const FALLBACK_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -96,11 +96,20 @@ async function storeMessage(base44, { msg, account, organizationId, emailToCusto
     incrementUnread: direction === 'inbound',
   });
 
+  // Inbound mail carries no job signal: use the thread's job, else the customer's sole active
+  // job. Outbound mail synced from the inbox is left unlinked.
+  const job = direction === 'inbound'
+    ? await threadJobFields(base44, conversation)
+    : { job_id: null, job_number: null, job_name: null };
+
   const record = await base44.asServiceRole.entities.CommMessage.create({
     organization_id: organizationId,
     conversation_id: conversation.id,
     customer_id: matchedCustomer?.id || conversation.customer_id || null,
     customer_name: matchedCustomer?.name || null,
+    job_id: job.job_id,
+    job_number: job.job_number,
+    job_name: job.job_name,
     channel: 'Email',
     direction,
     status: 'sent',

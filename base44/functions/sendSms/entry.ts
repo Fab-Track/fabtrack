@@ -123,6 +123,7 @@ export default async function (req) {
       phone: toE164,
       phone_number_id: phoneNumber.id,
       contact_name: body.to_name || null,
+      job_id: body.job_id || null,
       job_number: body.job_number || null,
       job_name: body.job_name || null,
       channel: "SMS",

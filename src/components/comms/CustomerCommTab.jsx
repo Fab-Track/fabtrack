@@ -13,11 +13,12 @@ import { useConversationStar } from "@/hooks/useConversationStar";
 import EmailThreadView from "./EmailThreadView";
 import EmailReplyComposer from "./EmailReplyComposer";
 import { useEmailThreads } from "./useEmailThreads";
+import ThreadJobLink from "@/components/messaging/ThreadJobLink";
 
 const timeOf = (m) => m?.sent_at || m?.created_date || "";
 
 // ── Summary header — computed across ALL channels (call + SMS + email) ─────────
-function CommSummaryHeader({ customer, messages, callLogs, onCompose, callButton = null, starred = false, onToggleStar }) {
+function CommSummaryHeader({ customer, messages, callLogs, onCompose, callButton = null, starred = false, onToggleStar, jobLink = null }) {
   const sentCount = messages.filter(m => m.direction !== "inbound" && m.status !== "draft").length;
 
   // Every inbound/outbound touch on the customer's timeline, oldest first.
@@ -75,6 +76,7 @@ function CommSummaryHeader({ customer, messages, callLogs, onCompose, callButton
           </button>
         </div>
         <div className="flex items-center gap-2">
+          {jobLink}
           {customer?.id && (
             <Button asChild size="sm" variant="outline" className="h-7 text-xs gap-1.5">
               <Link to={`/customers?id=${customer.id}`} title="Open customer profile">
@@ -189,6 +191,7 @@ export default function CustomerCommTab({ customer, callButton = null, conversat
         callButton={callButton}
         starred={starred}
         onToggleStar={toggleStar}
+        jobLink={<ThreadJobLink conversationId={threadId} customerId={customer?.id} />}
       />
 
       {/* Channel tab switcher */}
