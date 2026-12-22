@@ -6,10 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
 import {
   Plus, Search, Phone, Mail, MapPin, Building2,
   DollarSign, Briefcase, TrendingUp, ArrowLeft,
@@ -586,7 +584,6 @@ export default function Customers() {
   const [search, setSearch] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
-  const [pendingCustomerId, setPendingCustomerId] = useState(null);
   const [filterType, setFilterType] = useState("all");
   const [filterOutstanding, setFilterOutstanding] = useState(false);
   const [sortBy, setSortBy] = useState("name"); // name | outstanding | lastJob
@@ -599,25 +596,34 @@ export default function Customers() {
   const orgFilter = useOrgFilter();
   const writeOrgId = useWriteOrgId();
 
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data: customers = [], isLoading } = useQuery({
     queryKey: ["customers", orgFilter],
     queryFn: () => base44.entities.Customer.filter(orgFilter, "-created_date", 200),
   });
 
-  // Auto-open a customer's profile when navigated with ?id=<id>
+  // Auto-open a customer's profile when navigated with ?id=<id>. The id is cleared from the URL
+  // once opened, so the profile's Back button returns to the list instead of reopening it.
   useEffect(() => {
     const id = searchParams.get("id");
-    if (id && customers.length && !selectedCustomer && !pendingCustomerId) {
-      const match = customers.find(c => c.id === id);
-      if (match) setSelectedCustomer(match);
-      else setPendingCustomerId(id);
-    }
-    if (pendingCustomerId && customers.length) {
-      const match = customers.find(c => c.id === pendingCustomerId);
-      if (match) { setSelectedCustomer(match); setPendingCustomerId(null); }
-    }
-  }, [searchParams, customers, pendingCustomerId, selectedCustomer]);
+    if (!id || selectedCustomer?.id === id) return;
+
+    const open = (c) => {
+      setSelectedCustomer(c);
+      setSearchParams({}, { replace: true });
+    };
+
+    const match = customers.find(c => c.id === id);
+    if (match) { open(match); return; }
+
+    // Not in the loaded page of customers — load that one directly.
+    if (isLoading) return;
+    let cancelled = false;
+    base44.entities.Customer.get(id)
+      .then(c => { if (!cancelled && c) open(c); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [searchParams, customers, isLoading, selectedCustomer, setSearchParams]);
 
   const { data: allJobs = [] } = useQuery({
     queryKey: ["jobs", orgFilter],
