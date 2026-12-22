@@ -2,7 +2,8 @@ import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
-import { MessageSquare, Mail, Phone, Send, Star, AlertCircle } from "lucide-react";
+import { MessageSquare, Mail, Phone, Send, Star, AlertCircle, ExternalLink } from "lucide-react";
+import { Link } from "react-router-dom";
 import { format, parseISO, isValid, differenceInMinutes } from "date-fns";
 import CustomerSMSThread from "./CustomerSMSThread";
 import MessageComposerModal from "./MessageComposerModal";
@@ -16,7 +17,7 @@ import { useEmailThreads } from "./useEmailThreads";
 const timeOf = (m) => m?.sent_at || m?.created_date || "";
 
 // ── Summary header — computed across ALL channels (call + SMS + email) ─────────
-function CommSummaryHeader({ messages, callLogs, onCompose, callButton = null, starred = false, onToggleStar }) {
+function CommSummaryHeader({ customer, messages, callLogs, onCompose, callButton = null, starred = false, onToggleStar }) {
   const sentCount = messages.filter(m => m.direction !== "inbound" && m.status !== "draft").length;
 
   // Every inbound/outbound touch on the customer's timeline, oldest first.
@@ -72,6 +73,15 @@ function CommSummaryHeader({ messages, callLogs, onCompose, callButton = null, s
           >
             <Star className={`w-3.5 h-3.5 ${starred ? "fill-amber-500" : ""}`} />
           </button>
+          {customer?.id && (
+            <Link
+              to={`/customers?id=${customer.id}`}
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline truncate ml-1"
+              title="Open customer profile"
+            >
+              {customer.name} <ExternalLink className="w-3 h-3 shrink-0" />
+            </Link>
+          )}
         </div>
         <div className="flex items-center gap-2">
           {callButton}
@@ -156,6 +166,7 @@ export default function CustomerCommTab({ customer, callButton = null }) {
     <div className="flex flex-col h-full min-h-[500px]">
       {/* Summary header */}
       <CommSummaryHeader
+        customer={customer}
         messages={messages}
         callLogs={callLogs}
         onCompose={() => setComposerOpen(true)}
