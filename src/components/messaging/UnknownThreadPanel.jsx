@@ -14,7 +14,8 @@ export default function UnknownThreadPanel({ conversation, isMobile, onBack, onL
   const [linkOpen, setLinkOpen] = useState(false);
 
   const phone = conversation?.phone || null;
-  const label = formatPhoneDisplay(phone) || "Unknown number";
+  const email = conversation?.email || null;
+  const label = formatPhoneDisplay(phone) || email || "Unknown number";
   const calls = conversation?.calls || [];
 
   const TABS = [
@@ -36,14 +37,16 @@ export default function UnknownThreadPanel({ conversation, isMobile, onBack, onL
             <p className="text-[11px] text-muted-foreground">Not linked to a customer</p>
           </div>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setLinkOpen(true)}
-          className="h-7 text-xs gap-1.5 shrink-0"
-        >
-          <UserPlus className="w-3 h-3" /> Add Customer
-        </Button>
+        {(phone || email) && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setLinkOpen(true)}
+            className="h-7 text-xs gap-1.5 shrink-0"
+          >
+            <UserPlus className="w-3 h-3" /> Add Customer
+          </Button>
+        )}
       </div>
 
       <div className="flex gap-0 border-b shrink-0">
@@ -77,9 +80,11 @@ export default function UnknownThreadPanel({ conversation, isMobile, onBack, onL
       </div>
 
       <LinkCustomerDialog
+        key={conversation?.key || "none"}
         open={linkOpen}
         onClose={() => setLinkOpen(false)}
         phone={phone}
+        email={email}
         onLinked={onLinked}
       />
     </div>

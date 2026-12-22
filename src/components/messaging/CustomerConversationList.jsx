@@ -74,7 +74,7 @@ function CustomerRow({ conversation, isSelected, onClick, onToggleStar, onLink }
             )}>
               {displayName}
             </span>
-            {isUnknown && (
+            {isUnknown && (conversation.phone || conversation.email) && (
               <button
                 onClick={(e) => { e.stopPropagation(); onLink(); }}
                 className="shrink-0 text-[10px] font-semibold text-primary border border-primary/40 rounded px-1.5 py-0.5 hover:bg-primary/10"
@@ -199,13 +199,19 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
     });
 
     const buckets = {};
-    const bucketFor = (customerId, phone, fallbackName) => {
+    // Email-only traffic carries no phone, so it is bucketed by the counterpart's email address
+    // instead — otherwise every phoneless email collapses into one anonymous "Unknown number" row.
+    const bucketFor = (customerId, phone, fallbackName, email) => {
       const matchedId = customerId || customerForPhone[tenDigits(phone)] || null;
-      const key = matchedId ? `customer:${matchedId}` : `phone:${tenDigits(phone)}`;
+      const emailKey = String(email || "").trim().toLowerCase();
+      const key = matchedId
+        ? `customer:${matchedId}`
+        : phone ? `phone:${tenDigits(phone)}` : `email:${emailKey}`;
       if (!buckets[key]) {
-        buckets[key] = { key, customerId: matchedId, phone: phone || null, msgs: [], calls: [], fallbackName: null };
+        buckets[key] = { key, customerId: matchedId, phone: phone || null, email: emailKey || null, msgs: [], calls: [], fallbackName: null };
       }
       if (!buckets[key].phone && phone) buckets[key].phone = phone;
+      if (!buckets[key].email && emailKey) buckets[key].email = emailKey;
       if (!buckets[key].fallbackName && fallbackName) buckets[key].fallbackName = fallbackName;
       return buckets[key];
     };
@@ -213,7 +219,8 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
     messages.forEach(msg => {
       if (!onMyNumber(msg.from_phone, msg.to_phone)) return;
       const other = msg.direction === "inbound" ? msg.from_phone : msg.to_phone;
-      bucketFor(msg.customer_id, other, msg.customer_name).msgs.push(msg);
+      const otherEmail = msg.direction === "inbound" ? msg.from_email : msg.to_email;
+      bucketFor(msg.customer_id, other, msg.customer_name, otherEmail).msgs.push(msg);
     });
 
     callLogs.forEach(call => {
@@ -231,6 +238,7 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
         || indexName[customerId]
         || b.fallbackName
         || formatPhoneDisplay(b.phone)
+        || b.email
         || "Unknown number";
 
       return {
@@ -238,6 +246,7 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
         customerId,
         isUnknown: !customerId,
         phone: b.phone,
+        email: b.email,
         displayName,
         customer: customerId ? (customerMap[customerId] || { id: customerId, name: displayName }) : null,
         msgs,
@@ -385,9 +394,11 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
       </div>
 
       <LinkCustomerDialog
+        key={linkTarget?.key || "none"}
         open={!!linkTarget}
         onClose={() => setLinkTarget(null)}
         phone={linkTarget?.phone}
+        email={linkTarget?.email}
         onLinked={onThreadLinked}
       />
     </div>

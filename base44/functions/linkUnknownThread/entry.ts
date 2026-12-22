@@ -22,7 +22,10 @@ export default async function (req) {
 
     const body = await req.json().catch(() => ({}));
     const phone = normalizeE164(body.phone);
-    if (!phone) return Response.json({ error: 'phone is required' }, { status: 400 });
+    const email = String(body.email || '').trim().toLowerCase();
+    if (!phone && !email) {
+      return Response.json({ error: 'A phone number or email address is required' }, { status: 400 });
+    }
 
     let customer = null;
 
@@ -32,51 +35,55 @@ export default async function (req) {
       if (!customer || customer.organization_id !== organization_id) {
         return Response.json({ error: 'Customer not found' }, { status: 404 });
       }
-      await ensureCustomerHasPhone(base44, customer, phone);
+      await ensureCustomerHasContact(base44, customer, phone, email);
       customer = await base44.asServiceRole.entities.Customer.get(customer.id);
     } else {
       const first = String(body.first_name || '').trim();
       const last = String(body.last_name || '').trim();
       const typed = [first, last].filter(Boolean).join(' ');
-      const name = typed || String(body.name || '').trim() || displayPhone(phone);
-      const email = String(body.email || '').trim();
+      const name = typed || String(body.name || '').trim() || displayPhone(phone) || email;
       customer = await base44.asServiceRole.entities.Customer.create({
         organization_id,
         name,
         ...(first ? { first_name: first } : {}),
         ...(last ? { last_name: last } : {}),
         ...(email ? { email } : {}),
-        phone,
-        phone_e164: phone,
+        ...(phone ? { phone, phone_e164: phone } : {}),
       });
     }
 
-    // Repoint the thread's history at the customer.
-    const msgRows = rowsOf(await base44.asServiceRole.entities.CommMessage.filter({
-      organization_id,
-      customer_id: null,
-      $or: [{ from_phone: phone }, { to_phone: phone }],
-    }, { limit: 500 }));
+    // Repoint the thread's history at the customer — by number when there is one, by email
+    // address for email-only threads.
+    const msgRows = rowsOf(await base44.asServiceRole.entities.CommMessage.filter(
+      phone
+        ? { organization_id, customer_id: null, $or: [{ from_phone: phone }, { to_phone: phone }] }
+        : { organization_id, customer_id: null, $or: [{ from_email: email }, { to_email: email }] },
+      { limit: 500 },
+    ));
     if (msgRows.length) {
       await base44.asServiceRole.entities.CommMessage.bulkUpdate(
         msgRows.map((m) => ({ id: m.id, customer_id: customer.id, customer_name: customer.name })),
       );
     }
 
-    const callRows = rowsOf(await base44.asServiceRole.entities.CallLog.filter({
-      organization_id,
-      customer_id: null,
-      $or: [{ from_e164: phone }, { to_e164: phone }],
-    }, { limit: 500 }));
+    const callRows = phone
+      ? rowsOf(await base44.asServiceRole.entities.CallLog.filter({
+        organization_id,
+        customer_id: null,
+        $or: [{ from_e164: phone }, { to_e164: phone }],
+      }, { limit: 500 }))
+      : [];
     if (callRows.length) {
       await base44.asServiceRole.entities.CallLog.bulkUpdate(
         callRows.map((c) => ({ id: c.id, customer_id: customer.id })),
       );
     }
 
-    const convRows = rowsOf(await base44.asServiceRole.entities.Conversation.filter(
-      { organization_id, contact_phone_e164: phone }, { limit: 50 },
-    ));
+    const convRows = phone
+      ? rowsOf(await base44.asServiceRole.entities.Conversation.filter(
+        { organization_id, contact_phone_e164: phone }, { limit: 50 },
+      ))
+      : [];
     const stale = convRows.filter((c) => c.customer_id !== customer.id);
     if (stale.length) {
       await base44.asServiceRole.entities.Conversation.bulkUpdate(
@@ -85,7 +92,7 @@ export default async function (req) {
     }
 
     // Guarantee the number resolves to this customer on the next inbound text or call.
-    await rebuildPhoneIndex(base44, customer.id);
+    if (phone) await rebuildPhoneIndex(base44, customer.id);
 
     return Response.json({
       ok: true,
@@ -100,8 +107,15 @@ export default async function (req) {
 }
 
 // A linked customer may not carry this number yet — add it as a contact (or as their primary
-// phone when they have none) so future traffic from it threads under their name.
-async function ensureCustomerHasPhone(base44, customer, phone) {
+// phone when they have none) so future traffic from it threads under their name. Email-only
+// threads fill in the customer's email address when they have none on file.
+async function ensureCustomerHasContact(base44, customer, phone, email) {
+  if (email && !String(customer.email || '').trim()) {
+    await base44.asServiceRole.entities.Customer.update(customer.id, { email });
+  }
+
+  if (!phone) return;
+
   const contacts = Array.isArray(customer.contacts) ? customer.contacts : [];
   const same = (value) => normalizeE164(value) === phone;
   if (same(customer.phone) || same(customer.phone_e164) || contacts.some((c) => same(c.phone) || same(c.phone_e164))) {

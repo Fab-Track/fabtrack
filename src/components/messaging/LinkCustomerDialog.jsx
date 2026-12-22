@@ -12,16 +12,17 @@ import { toast } from "sonner";
 
 // Turns an unknown-number thread into a customer thread: either a brand-new customer named
 // after the number (or a typed name), or an existing customer the number belongs to.
-export default function LinkCustomerDialog({ open, onClose, phone, onLinked }) {
+export default function LinkCustomerDialog({ open, onClose, phone, email, onLinked }) {
   const qc = useQueryClient();
+  const threadEmail = String(email || "").trim();
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
-  const [email, setEmail] = useState("");
+  const [emailInput, setEmailInput] = useState(threadEmail);
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
   const [linkingId, setLinkingId] = useState(null);
 
-  const label = formatPhoneDisplay(phone) || phone || "";
+  const label = formatPhoneDisplay(phone) || phone || threadEmail || "this thread";
 
   const { data: customers = [] } = useQuery({
     queryKey: ["customers-list"],
@@ -51,10 +52,10 @@ export default function LinkCustomerDialog({ open, onClose, phone, onLinked }) {
     setCreating(true);
     try {
       const res = await base44.functions.invoke("linkUnknownThread", {
-        phone,
+        phone: phone || null,
+        email: emailInput.trim() || threadEmail || null,
         first_name: firstName.trim() || null,
         last_name: lastName.trim() || null,
-        email: email.trim() || null,
       });
       const customer = res.data?.customer;
       if (!customer) throw new Error(res.data?.error || "Could not add customer");
@@ -62,7 +63,7 @@ export default function LinkCustomerDialog({ open, onClose, phone, onLinked }) {
       toast.success(`Added ${customer.name}`);
       setFirstName("");
       setLastName("");
-      setEmail("");
+      setEmailInput("");
       onLinked?.(customer);
       onClose();
     } catch (err) {
@@ -76,7 +77,8 @@ export default function LinkCustomerDialog({ open, onClose, phone, onLinked }) {
     setLinkingId(customer.id);
     try {
       const res = await base44.functions.invoke("linkUnknownThread", {
-        phone,
+        phone: phone || null,
+        email: threadEmail || null,
         customer_id: customer.id,
       });
       if (res.data?.error) throw new Error(res.data.error);
@@ -122,8 +124,8 @@ export default function LinkCustomerDialog({ open, onClose, phone, onLinked }) {
           </div>
           <Input
             type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            value={emailInput}
+            onChange={(e) => setEmailInput(e.target.value)}
             placeholder="Email (optional)"
             className="h-9 text-sm"
           />
@@ -137,7 +139,7 @@ export default function LinkCustomerDialog({ open, onClose, phone, onLinked }) {
             Create Customer
           </Button>
           <p className="text-[11px] text-muted-foreground">
-            Saved with {label} as the phone number.
+            Saved with {label} as the {phone ? "phone number" : "email address"}.
           </p>
         </div>
 
