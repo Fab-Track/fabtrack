@@ -3,6 +3,7 @@ import { PhoneIncoming, PhoneOutgoing } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { formatPhoneDisplay } from "@/lib/phoneFormat";
 import VoicemailPlayer from "@/components/calls/VoicemailPlayer";
+import ChannelChip from "@/components/comms/ChannelChip";
 import { format, parseISO, isValid } from "date-fns";
 
 const STATUS_STYLES = {
@@ -21,7 +22,7 @@ function formatDuration(seconds) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-export default function CallLogRow({ log, customerName = null, highlight = false }) {
+export default function CallLogRow({ log, customerName = null, highlight = false, dense = false }) {
   const outbound = log.direction === "outbound";
   const other = outbound ? log.to_e164 : log.from_e164;
   const line = outbound ? log.from_e164 : log.to_e164;
@@ -35,15 +36,16 @@ export default function CallLogRow({ log, customerName = null, highlight = false
   return (
     <div
       id={`call-${log.id}`}
-      className={`flex items-start gap-3 px-4 py-3 ${highlight ? "bg-accent/10 ring-1 ring-inset ring-accent/40" : ""}`}
+      className={`flex items-start gap-3 ${dense ? "px-0 py-2.5" : "px-4 py-3"} ${highlight ? "bg-accent/10 ring-1 ring-inset ring-accent/40" : ""}`}
     >
-      <div className={`mt-0.5 rounded-full p-1.5 shrink-0 ${outbound ? "bg-blue-50 text-blue-600" : "bg-green-50 text-green-600"}`}>
+      <div className="mt-0.5 rounded-full p-1.5 shrink-0 bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
         {outbound ? <PhoneOutgoing className="w-3.5 h-3.5" /> : <PhoneIncoming className="w-3.5 h-3.5" />}
       </div>
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
           <p className="text-sm font-medium truncate">{customerName || formatPhoneDisplay(other)}</p>
+          <ChannelChip channel="Call" />
           <Badge className={`text-[10px] border capitalize ${STATUS_STYLES[log.status] || "bg-muted text-muted-foreground"}`}>
             {log.status}
           </Badge>

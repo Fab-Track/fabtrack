@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Send, MessageSquare, RefreshCw, AlertCircle, Paperclip, Camera, Loader2 } from "lucide-react";
 import MessageMedia from "./MessageMedia";
+import ChannelChip from "./ChannelChip";
 import { format, parseISO, isValid } from "date-fns";
 import { toast } from "sonner";
 import { useAssignedSmsNumber, formatPhone } from "@/lib/useAssignedSmsNumber";
@@ -65,8 +66,9 @@ function MessageBubble({ msg, customerName }) {
           </div>
         )}
 
-        {/* Time + delivery status */}
+        {/* Channel marker + time + delivery status */}
         <div className={`flex items-center gap-1.5 mt-1 ${isInbound ? "pl-1" : "pr-1 justify-end"}`}>
+          <ChannelChip channel="SMS" />
           {time && isValid(parseISO(time)) && (
             <span className="text-[10px] text-muted-foreground">
               {format(parseISO(time), "MMM d, h:mm a")}
@@ -197,7 +199,10 @@ export default function CustomerSMSThread({ customer, jobFilter = null, threadPh
       {/* Thread header */}
       <div className="flex items-center justify-between px-4 py-2.5 border-b bg-muted/20 shrink-0">
         <div>
-          <p className="text-sm font-semibold">{threadLabel}</p>
+          <div className="flex items-center gap-1.5">
+            <ChannelChip channel="SMS" />
+            <p className="text-sm font-semibold">{threadLabel}</p>
+          </div>
           <p className="text-xs text-muted-foreground">{formatPhone(threadNumber) || threadNumber}</p>
         </div>
         <button onClick={() => refetch()} className="text-muted-foreground hover:text-foreground p-1.5 rounded-md hover:bg-muted">

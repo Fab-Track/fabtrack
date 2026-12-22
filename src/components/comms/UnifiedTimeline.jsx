@@ -1,20 +1,23 @@
 import React, { useMemo } from "react";
 import { Activity } from "lucide-react";
 import { format, parseISO, isValid } from "date-fns";
+import { cn } from "@/lib/utils";
 import CallLogRow from "@/components/calls/CallLogRow";
 import MessageMedia from "@/components/comms/MessageMedia";
+import EmailCard from "@/components/comms/EmailCard";
+import ChannelChip from "@/components/comms/ChannelChip";
 import { mergeTimeline } from "@/lib/conversationActivity";
+import { CHANNEL_META, channelKeyOf } from "@/lib/channelStyles";
 
-function TimelineBubble({ item, customerName }) {
+function SmsBubble({ item, customerName }) {
   const msg = item.raw;
   const isInbound = item.direction === "inbound";
 
   return (
     <div className={`flex flex-col ${isInbound ? "items-start" : "items-end"} mb-3`}>
-      <div className="max-w-[80%]">
+      <div className="max-w-[85%]">
         <p className={`text-[10px] text-muted-foreground mb-1 ${isInbound ? "pl-1" : "pr-1 text-right"}`}>
           {isInbound ? (msg.from_name || customerName || "Customer") : (msg.from_name || "Your Team")}
-          {msg.channel === "Email" && msg.subject ? ` · ${msg.subject}` : ""}
         </p>
         {msg.attachments?.length > 0 && (
           <div className={isInbound ? "" : "flex justify-end"}>
@@ -31,6 +34,7 @@ function TimelineBubble({ item, customerName }) {
           </div>
         )}
         <div className={`flex items-center gap-1.5 mt-1 ${isInbound ? "pl-1" : "pr-1 justify-end"}`}>
+          <ChannelChip channel="SMS" />
           {isValid(parseISO(item.at)) && (
             <span className="text-[10px] text-muted-foreground">{format(parseISO(item.at), "MMM d, h:mm a")}</span>
           )}
@@ -42,6 +46,7 @@ function TimelineBubble({ item, customerName }) {
 }
 
 // All tab: calls, texts and email in one chronological stream, newest at the bottom.
+// Each row leads with its channel icon, so text vs email vs call is unmistakable.
 export default function UnifiedTimeline({ customer, messages = [], callLogs = [] }) {
   const items = useMemo(() => mergeTimeline(messages, callLogs), [messages, callLogs]);
 
@@ -56,15 +61,33 @@ export default function UnifiedTimeline({ customer, messages = [], callLogs = []
 
   return (
     <div className="px-4 py-4">
-      {items.map(item => (
-        item.kind === "call" ? (
-          <div key={`call-${item.id}`} className="border-b last:border-0">
-            <CallLogRow log={item.raw} />
+      {items.map(item => {
+        const channel = channelKeyOf(item);
+        const meta = CHANNEL_META[channel];
+        const Icon = meta.Icon;
+
+        return (
+          <div key={`${channel}-${item.id}`} className="flex items-start gap-2">
+            <div
+              className={cn("shrink-0 mt-1 rounded-md p-1", meta.soft)}
+              title={meta.label}
+            >
+              <Icon className="w-3 h-3" />
+            </div>
+            <div className="flex-1 min-w-0">
+              {item.kind === "call" ? (
+                <div className="border-b border-border/60">
+                  <CallLogRow log={item.raw} dense />
+                </div>
+              ) : channel === "Email" ? (
+                <EmailCard msg={item.raw} customerName={customer?.name} />
+              ) : (
+                <SmsBubble item={item} customerName={customer?.name} />
+              )}
+            </div>
           </div>
-        ) : (
-          <TimelineBubble key={`msg-${item.id}`} item={item} customerName={customer?.name} />
-        )
-      ))}
+        );
+      })}
     </div>
   );
 }

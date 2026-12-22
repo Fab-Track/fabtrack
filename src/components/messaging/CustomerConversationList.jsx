@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
-import { MessageSquare, Mail, Phone, Search, Star } from "lucide-react";
+import { MessageSquare, Search, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNowStrict, parseISO, isValid } from "date-fns";
 import { formatPhoneDisplay } from "@/lib/phoneFormat";
 import { toast } from "sonner";
 import { mergeTimeline, countUnread, callPreview } from "@/lib/conversationActivity";
+import { CHANNEL_META, channelKeyOf } from "@/lib/channelStyles";
 import LinkCustomerDialog from "@/components/messaging/LinkCustomerDialog";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -39,17 +40,19 @@ function CustomerRow({ conversation, isSelected, onClick, onToggleStar, onLink }
   const { customer, lastItem, unreadCount, displayName, isUnknown } = conversation;
   const starred = !!customer?.is_starred;
 
+  // The most recent activity's channel drives both the row icon and the preview prefix.
+  const channel = channelKeyOf(lastItem);
+  const channelMeta = channel ? CHANNEL_META[channel] : null;
+  const Icon = channelMeta?.Icon || MessageSquare;
+
   // Preview text = the single most recent activity of any type.
   const preview = useMemo(() => {
     if (!lastItem) return "";
-    if (lastItem.kind === "call") return callPreview(lastItem.raw);
+    const label = channelKeyOf(lastItem);
+    if (lastItem.kind === "call") return `${label} - ${callPreview(lastItem.raw)}`;
     const text = lastItem.raw.body || lastItem.raw.subject || "";
-    return `${lastItem.direction !== "inbound" ? "You: " : ""}${text}`;
+    return `${label} - ${lastItem.direction !== "inbound" ? "You: " : ""}${text}`;
   }, [lastItem]);
-
-  const Icon = lastItem?.kind === "call"
-    ? Phone
-    : lastItem?.raw?.channel === "Email" ? Mail : MessageSquare;
 
   return (
     <div
@@ -59,9 +62,12 @@ function CustomerRow({ conversation, isSelected, onClick, onToggleStar, onLink }
         isSelected && "bg-primary/10 border-r-2 border-primary"
       )}
     >
-      {/* Channel icon of the most recent activity */}
-      <div className="shrink-0 mt-0.5">
-        <Icon className="w-3.5 h-3.5 text-muted-foreground" />
+      {/* Channel icon of the most recent activity, in that channel's accent color */}
+      <div
+        className={cn("shrink-0 mt-0.5 rounded p-1", channelMeta?.soft || "bg-muted text-muted-foreground")}
+        title={channelMeta?.label}
+      >
+        <Icon className="w-3 h-3" />
       </div>
 
       <div className="flex-1 min-w-0">
