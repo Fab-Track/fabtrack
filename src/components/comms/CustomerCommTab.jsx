@@ -73,17 +73,15 @@ function CommSummaryHeader({ customer, messages, callLogs, onCompose, callButton
           >
             <Star className={`w-3.5 h-3.5 ${starred ? "fill-amber-500" : ""}`} />
           </button>
-          {customer?.id && (
-            <Link
-              to={`/customers?id=${customer.id}`}
-              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline truncate ml-1"
-              title="Open customer profile"
-            >
-              {customer.name} <ExternalLink className="w-3 h-3 shrink-0" />
-            </Link>
-          )}
         </div>
         <div className="flex items-center gap-2">
+          {customer?.id && (
+            <Button asChild size="sm" variant="outline" className="h-7 text-xs gap-1.5">
+              <Link to={`/customers?id=${customer.id}`} title="Open customer profile">
+                <ExternalLink className="w-3 h-3" /> Profile
+              </Link>
+            </Button>
+          )}
           {callButton}
           <Button size="sm" onClick={onCompose} className="h-7 text-xs gap-1.5">
             <Send className="w-3 h-3" /> Compose
