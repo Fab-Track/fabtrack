@@ -21,7 +21,8 @@ export function useConversationStar(conversationId) {
   async function toggle() {
     if (!conversationId) return;
     try {
-      await base44.entities.Conversation.update(conversationId, { is_starred: !starred });
+      // Guarded endpoint: the entity itself is service-role write only.
+      await base44.functions.invoke("toggleConversationStar", { conversation_id: conversationId });
       qc.invalidateQueries({ queryKey: ["conversation", conversationId] });
       qc.invalidateQueries({ queryKey: ["conversations"] });
     } catch {

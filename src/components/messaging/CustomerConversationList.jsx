@@ -254,7 +254,8 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
   async function handleToggleStar(conversation) {
     if (!conversation?.conversationId) return;
     try {
-      await base44.entities.Conversation.update(conversation.conversationId, { is_starred: !conversation.starred });
+      // Guarded endpoint: the entity itself is service-role write only.
+      await base44.functions.invoke("toggleConversationStar", { conversation_id: conversation.conversationId });
       qc.invalidateQueries({ queryKey: ["conversations"] });
     } catch {
       toast.error("Could not update star");

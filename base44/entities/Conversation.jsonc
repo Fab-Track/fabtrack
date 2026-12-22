@@ -137,30 +137,9 @@
       }
     },
     "update": {
-      "$and": [
-        {
-          "data.organization_id": "{{user.data.organization_id}}"
-        },
-        {
-          "$or": [
-            {
-              "user_condition": {
-                "role": "owner"
-              }
-            },
-            {
-              "user_condition": {
-                "role": "admin"
-              }
-            },
-            {
-              "user_condition": {
-                "role": "user"
-              }
-            }
-          ]
-        }
-      ]
+      "user_condition": {
+        "role": "__deny__"
+      }
     },
     "delete": {
       "user_condition": {

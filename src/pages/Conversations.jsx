@@ -21,7 +21,8 @@ export default function Conversations() {
     setSelectedConv(conv);
     setMobileView("thread");
     if (conv?.conversationId && conv.unreadCount > 0) {
-      base44.entities.Conversation.update(conv.conversationId, { unread_count: 0 })
+      // Guarded endpoint: the entity itself is service-role write only.
+      base44.functions.invoke("markConversationRead", { conversation_id: conv.conversationId })
         .then(() => qc.invalidateQueries({ queryKey: ["conversations"] }))
         .catch(() => {});
     }
