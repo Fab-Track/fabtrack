@@ -22,6 +22,7 @@ import {
   extractDisplayName,
   extractMessageBody,
 } from './gmail.js';
+import { recordActivity, messagePreview } from './conversations.ts';
 
 const BATCH_SIZE = 6;
 const FALLBACK_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -43,36 +44,7 @@ export async function loadCustomerMap(base44, organizationId) {
   return map;
 }
 
-// Keep the customer's conversation timestamp current so the timeline re-sorts.
-async function touchConversation(base44, organizationId, customerId, when) {
-  if (!customerId) return;
-  try {
-    const { items } = await base44.asServiceRole.entities.Conversation.filter(
-      { organization_id: organizationId, customer_id: customerId },
-      { limit: 5 }
-    );
-    if (items && items.length > 0) {
-      const latest = items[0];
-      const current = latest.last_activity_at ? new Date(latest.last_activity_at).getTime() : 0;
-      if (new Date(when).getTime() > current) {
-        await base44.asServiceRole.entities.Conversation.update(latest.id, {
-          last_activity_at: when,
-          last_message_at: when,
-        });
-      }
-      return;
-    }
-    await base44.asServiceRole.entities.Conversation.create({
-      organization_id: organizationId,
-      customer_id: customerId,
-      status: 'open',
-      last_activity_at: when,
-      last_message_at: when,
-    });
-  } catch {
-    // Conversation bookkeeping must never block ingesting mail
-  }
-}
+// Thread bookkeeping (last activity, unread, channel flags) lives in shared/conversations.ts.
 
 // Store one Gmail message as a CommMessage. Returns the created record, or null if skipped.
 async function storeMessage(base44, { msg, account, organizationId, emailToCustomer }) {
@@ -111,9 +83,22 @@ async function storeMessage(base44, { msg, account, organizationId, emailToCusto
     ? new Date(headers.date).toISOString()
     : new Date(parseInt(msg.internalDate)).toISOString();
 
-  const record = await base44.asServiceRole.entities.CommMessage.create({
+  // Resolve-or-create the contact's canonical thread, then stamp the message with it.
+  const conversation = await recordActivity(base44, {
     organization_id: organizationId,
     customer_id: matchedCustomer?.id || null,
+    email: otherEmail || null,
+    contact_name: matchedCustomer?.name || otherName || null,
+    channel: 'Email',
+    direction,
+    at: sentAt,
+    preview: messagePreview({ body: bodyText, subject: headers.subject, channel: 'Email' }),
+  });
+
+  const record = await base44.asServiceRole.entities.CommMessage.create({
+    organization_id: organizationId,
+    conversation_id: conversation.id,
+    customer_id: matchedCustomer?.id || conversation.customer_id || null,
     customer_name: matchedCustomer?.name || null,
     channel: 'Email',
     direction,
@@ -130,7 +115,6 @@ async function storeMessage(base44, { msg, account, organizationId, emailToCusto
     email_account_id: account.id,
   });
 
-  await touchConversation(base44, organizationId, matchedCustomer?.id, sentAt);
   return record;
 }
 

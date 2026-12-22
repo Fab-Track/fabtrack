@@ -1,5 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
 import { ensureValidToken, buildRawEmail as buildConversationRawEmail, sendGmailMessage } from '../../shared/gmail.js';
+import { recordActivity, messagePreview } from '../../shared/conversations.ts';
 
 // Sends an email via Gmail using the correct connection based on routing rules.
 // Body: {
@@ -166,9 +167,23 @@ Deno.serve(async (req) => {
         gmail_thread_id || null
       );
 
-      const record = await base44.asServiceRole.entities.CommMessage.create({
+      // Canonical thread: resolve-or-create the contact's Conversation, then stamp the message.
+      const sentAt = new Date().toISOString();
+      const conversation = await recordActivity(base44, {
         organization_id: user.organization_id,
         customer_id: customer_id || null,
+        email: to,
+        contact_name: to_name || customer_name || null,
+        channel: 'Email',
+        direction: 'outbound',
+        at: sentAt,
+        preview: messagePreview({ body: plainBody, subject, channel: 'Email' }),
+      });
+
+      const record = await base44.asServiceRole.entities.CommMessage.create({
+        organization_id: user.organization_id,
+        conversation_id: conversation.id,
+        customer_id: customer_id || conversation.customer_id || null,
         customer_name: customer_name || null,
         channel: 'Email',
         direction: 'outbound',
@@ -179,27 +194,12 @@ Deno.serve(async (req) => {
         from_name: senderName,
         subject,
         body: plainBody,
-        sent_at: new Date().toISOString(),
+        sent_at: sentAt,
         gmail_message_id: sendResult.id || null,
         gmail_thread_id: sendResult.threadId || gmail_thread_id || null,
         email_account_id: account.id,
         sent_by_name: user.full_name,
       });
-
-      // Keep the customer's timeline timestamp current
-      if (customer_id) {
-        try {
-          const { items } = await base44.asServiceRole.entities.Conversation.filter(
-            { organization_id: user.organization_id, customer_id },
-            { limit: 5 }
-          );
-          if (items && items.length > 0) {
-            await base44.asServiceRole.entities.Conversation.update(items[0].id, {
-              last_activity_at: new Date().toISOString(),
-            });
-          }
-        } catch { /* best-effort */ }
-      }
 
       return Response.json({
         ok: true,

@@ -17,7 +17,8 @@
 // isolation is enforced by resolving organization_id from the number and scoping to it.
 
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
-import { normalizeE164, rowsOf, json, b64Encode, b64Decode, telnyx, recordingDownloadUrl, findOrCreateConversation } from '../../shared/telnyx.ts';
+import { normalizeE164, rowsOf, json, b64Encode, b64Decode, telnyx, recordingDownloadUrl } from '../../shared/telnyx.ts';
+import { recordActivity, refreshFromCall } from '../../shared/conversations.ts';
 import { ensureValidToken, buildRawEmail, sendGmailMessage } from '../../shared/gmail.js';
 
 const TELNYX_API = "https://api.telnyx.com/v2";
@@ -216,11 +217,16 @@ async function handleInboundMessage({ organization_id, phoneNumber, payload }) {
 
   // Match the primary customer phone OR a contact's phone (super/PM) via ContactPhoneIndex.
   const match = await matchPhoneOwner(organization_id, fromE164);
-  const conversation = await findOrCreateConversation(base44, {
+  // Canonical thread maintenance: one thread per contact, unread bumped for the inbound.
+  const conversation = await recordActivity(base44, {
     organization_id,
-    phone_number_id: phoneNumber.id,
-    contact_phone_e164: fromE164,
     customer_id: match?.customer_id || null,
+    phone: fromE164,
+    phone_number_id: phoneNumber.id,
+    contact_name: match?.contact_name || match?.customer_name || null,
+    channel: "SMS",
+    direction: "inbound",
+    at: payload.received_at || new Date().toISOString(),
     preview: text || (payload.media?.length ? "[MMS]" : ""),
     incrementUnread: true,
   });
@@ -330,11 +336,15 @@ async function handleInboundCall({ organization_id, phoneNumber, payload }) {
 
   const fromE164 = normalizeE164(payload.from);
   const match = await matchPhoneOwner(organization_id, fromE164);
-  const conversation = await findOrCreateConversation(base44, {
+  const conversation = await recordActivity(base44, {
     organization_id,
-    phone_number_id: phoneNumber.id,
-    contact_phone_e164: fromE164,
     customer_id: match?.customer_id || null,
+    phone: fromE164,
+    phone_number_id: phoneNumber.id,
+    contact_name: match?.contact_name || match?.customer_name || null,
+    channel: "Call",
+    direction: "inbound",
+    at: payload.start_time || new Date().toISOString(),
     preview: "Incoming call",
     incrementUnread: true,
   });
@@ -518,13 +528,16 @@ async function handleCallHangup({ payload }) {
   const wasAnswered = !!log.answered_at;
   const alreadyEnded = !!log.ended_at;             // duplicate hangup -> never notify twice
   const nextStatus = wasAnswered ? "answered" : (log.status === "voicemail" ? "voicemail" : "missed");
-  await base44.asServiceRole.entities.CallLog.update(log.id, {
+  const closingPatch = {
     status: nextStatus,
     ended_at: ended.toISOString(),
     duration_seconds: wasAnswered
       ? Math.max(0, Math.round((ended - new Date(log.answered_at)) / 1000))
       : (nextStatus === "voicemail" ? (log.duration_seconds || 0) : 0),
-  });
+  };
+  await base44.asServiceRole.entities.CallLog.update(log.id, closingPatch);
+  // The thread's snippet follows the closed call ("Missed call", "Outgoing call - 4:32", ...).
+  await refreshFromCall(base44, { ...log, ...closingPatch });
 
   // A voicemail was left -> tell the shop, once, on the first close of the row.
   if (log.direction === "inbound" && nextStatus === "voicemail" && !alreadyEnded) {
@@ -785,7 +798,10 @@ async function findCallLogByControlId(callControlId) {
 
 async function updateCallLogByControlId(callControlId, patch) {
   const log = await findCallLogByControlId(callControlId);
-  if (log) await base44.asServiceRole.entities.CallLog.update(log.id, patch);
+  if (!log) return;
+  await base44.asServiceRole.entities.CallLog.update(log.id, patch);
+  // Keep the thread's last-activity preview in step with the call's new status.
+  await refreshFromCall(base44, { ...log, ...patch });
 }
 
 async function loadCommsProfile(organization_id) {
@@ -876,6 +892,7 @@ async function takeOverForVoicemail(inLog) {
   if (answered?.ok !== false) {
     // Claim the call now so a late hangup still closes it as voicemail, not missed.
     await base44.asServiceRole.entities.CallLog.update(inLog.id, { status: "voicemail" });
+  await refreshFromCall(base44, { ...inLog, status: "voicemail" });
     return;
   }
 
@@ -893,6 +910,7 @@ async function takeOverForVoicemail(inLog) {
   }
   console.log("voicemail: leg already answered, greeting sent", { inboundLeg });
   await base44.asServiceRole.entities.CallLog.update(inLog.id, { status: "voicemail" });
+  await refreshFromCall(base44, { ...inLog, status: "voicemail" });
   // The answer was refused because the leg was already up, so no call.answered will arrive to
   // start the recording: record here on the same leg.
   await startVoicemailRecording(inboundLeg, inLog);
@@ -923,6 +941,7 @@ async function answerInboundLeg(inboundLeg, clientState) {
 async function startGreetingAndRecording(inLog) {
   const profile = await loadCommsProfile(inLog.organization_id);
   await base44.asServiceRole.entities.CallLog.update(inLog.id, { status: "voicemail" });
+  await refreshFromCall(base44, { ...inLog, status: "voicemail" });
 
   const ccid = inLog.call_control_id;
   const greeting = await voicemailGreeting(profile, inLog.organization_id);

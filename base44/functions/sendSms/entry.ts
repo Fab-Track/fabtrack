@@ -9,7 +9,8 @@
 // Required Base44 secrets: TELNYX_API_KEY.
 
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
-import { normalizeE164, rowsOf, json, findOrCreateConversation } from '../../shared/telnyx.ts';
+import { normalizeE164, rowsOf, json } from '../../shared/telnyx.ts';
+import { recordActivity } from '../../shared/conversations.ts';
 
 const TELNYX_API = "https://api.telnyx.com/v2";
 
@@ -114,12 +115,19 @@ export default async function (req) {
     }
     const providerMessageId = providerBody?.data?.id || null;
 
-    // Find or create the conversation for this number + contact.
-    const conversation = await findOrCreateConversation(base44, {
+    // Maintain the canonical thread for this contact (one per customer, else per number).
+    const sentAt = new Date().toISOString();
+    const conversation = await recordActivity(base44, {
       organization_id,
-      phone_number_id: phoneNumber.id,
-      contact_phone_e164: toE164,
       customer_id: body.customer_id || null,
+      phone: toE164,
+      phone_number_id: phoneNumber.id,
+      contact_name: body.to_name || null,
+      job_number: body.job_number || null,
+      job_name: body.job_name || null,
+      channel: "SMS",
+      direction: "outbound",
+      at: sentAt,
       preview: text || "[MMS]",
     });
 

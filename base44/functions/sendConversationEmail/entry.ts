@@ -1,5 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { ensureValidToken, buildRawEmail, sendGmailMessage } from '../../shared/gmail.js';
+import { recordActivity, messagePreview } from '../../shared/conversations.ts';
 
 // Sends an email from a connected conversation EmailAccount via Gmail API.
 // Body params: email_account_id, to_email, to_name, subject, body, from_name
@@ -73,9 +74,21 @@ export default async function(req) {
     if (message_id) {
       const existing = await base44.asServiceRole.entities.CommMessage.get(message_id).catch(() => null);
       if (existing && existing.organization_id === user.organization_id) {
+        const sentAt = new Date().toISOString();
+        const conversation = await recordActivity(base44, {
+          organization_id: user.organization_id,
+          customer_id: body.customer_id || existing.customer_id || null,
+          email: to_email,
+          contact_name: to_name || existing.customer_name || null,
+          channel: 'Email',
+          direction: 'outbound',
+          at: sentAt,
+          preview: messagePreview({ body: messageBody, subject, channel: 'Email' }),
+        });
         await base44.asServiceRole.entities.CommMessage.update(message_id, {
           status: 'sent',
-          sent_at: new Date().toISOString(),
+          sent_at: sentAt,
+          conversation_id: existing.conversation_id || conversation.id,
           gmail_message_id: sendResult.id || null,
           gmail_thread_id: sendResult.threadId || null,
           email_account_id: account.id,
@@ -84,8 +97,21 @@ export default async function(req) {
         });
       }
     } else {
+      const sentAt = new Date().toISOString();
+      const conversation = await recordActivity(base44, {
+        organization_id: user.organization_id,
+        customer_id: body.customer_id || null,
+        email: to_email,
+        contact_name: to_name || null,
+        channel: 'Email',
+        direction: 'outbound',
+        at: sentAt,
+        preview: messagePreview({ body: messageBody, subject, channel: 'Email' }),
+      });
       await base44.asServiceRole.entities.CommMessage.create({
         organization_id: user.organization_id,
+        conversation_id: conversation.id,
+        customer_id: body.customer_id || conversation.customer_id || null,
         channel: 'Email',
         direction: 'outbound',
         status: 'sent',
@@ -95,7 +121,7 @@ export default async function(req) {
         from_name: from_name || account.display_name,
         subject: subject || '(no subject)',
         body: messageBody,
-        sent_at: new Date().toISOString(),
+        sent_at: sentAt,
         gmail_message_id: sendResult.id || null,
         gmail_thread_id: sendResult.threadId || null,
         email_account_id: account.id,

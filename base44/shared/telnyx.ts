@@ -71,34 +71,5 @@ export async function recordingDownloadUrl({ recordingId, sessionId } = {}) {
   };
 }
 
-// Find the thread for (org, sending number, contact phone) or create it.
-// incrementUnread is true for inbound traffic only.
-export async function findOrCreateConversation(base44, {
-  organization_id,
-  phone_number_id,
-  contact_phone_e164,
-  customer_id,
-  preview,
-  incrementUnread = false,
-}) {
-  const rows = rowsOf(await base44.asServiceRole.entities.Conversation.filter(
-    { organization_id, phone_number_id, contact_phone_e164 }, { limit: 1 },
-  ));
-  const now = new Date().toISOString();
-  if (rows.length) {
-    const conv = rows[0];
-    await base44.asServiceRole.entities.Conversation.update(conv.id, {
-      last_message_at: now,
-      last_message_preview: (preview || "").slice(0, 160),
-      ...(incrementUnread ? { unread_count: (conv.unread_count || 0) + 1 } : {}),
-      ...(customer_id && !conv.customer_id ? { customer_id } : {}),
-    });
-    return { ...conv, ...(customer_id && !conv.customer_id ? { customer_id } : {}) };
-  }
-  return await base44.asServiceRole.entities.Conversation.create({
-    organization_id, phone_number_id, contact_phone_e164, customer_id,
-    last_message_at: now,
-    last_message_preview: (preview || "").slice(0, 160),
-    unread_count: incrementUnread ? 1 : 0, status: "open",
-  });
-}
+// Thread resolution and maintenance live in shared/conversations.ts (one thread per contact):
+// callers use recordActivity() there instead of finding/creating a Conversation here.

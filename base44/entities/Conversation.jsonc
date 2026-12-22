@@ -6,37 +6,106 @@
       "type": "string",
       "description": "Organization ID for multi-tenant isolation"
     },
-    "phone_number_id": {
+    "customer_id": {
       "type": "string",
-      "description": "FK -> TwilioPhoneNumber record id"
+      "description": "Canonical key part 1: when the contact is a customer, exactly one Conversation exists per (organization_id, customer_id)"
+    },
+    "contact_identity": {
+      "type": "string",
+      "description": "Canonical key part 2, used when no customer is linked: the contact's E.164 phone (SMS/calls) or email address (email)"
+    },
+    "contact_name": {
+      "type": "string",
+      "description": "Denormalized contact name for an unlinked thread (nullable)"
     },
     "contact_phone_e164": {
       "type": "string",
-      "description": "Customer/contact phone for this thread, E.164"
+      "description": "The contact's phone in E.164 when this thread carries phone traffic (nullable)"
     },
-    "customer_id": {
+    "phone_number_id": {
       "type": "string",
-      "description": "Linked Customer id (nullable)"
+      "description": "FK -> TwilioPhoneNumber record id (the shop number on this thread)"
     },
     "job_id": {
       "type": "string",
       "description": "Linked Job id (nullable)"
     },
-    "last_message_at": {
+    "job_number": {
       "type": "string",
-      "format": "date-time"
+      "description": "Most recent job number seen on this thread, for the conversation list tag (nullable)"
     },
-    "last_message_preview": {
-      "type": "string"
+    "job_name": {
+      "type": "string",
+      "description": "Most recent job name seen on this thread (nullable)"
     },
     "last_activity_at": {
       "type": "string",
       "format": "date-time",
-      "description": "Most recent activity of any type on this customer's timeline (SMS, email or call)"
+      "description": "SINGLE SOURCE OF TRUTH for thread recency \u2014 the timestamp of the newest SMS, email or call. The left list sorts on this."
+    },
+    "last_activity_channel": {
+      "type": "string",
+      "enum": [
+        "SMS",
+        "Email",
+        "Call"
+      ],
+      "enumColors": [
+        "blue",
+        "purple",
+        "yellow"
+      ],
+      "description": "Channel of the newest activity"
+    },
+    "last_activity_preview": {
+      "type": "string",
+      "description": "Left-list snippet of the newest activity (body snippet, or 'Missed call' / 'Incoming call - 0:49')"
+    },
+    "last_activity_direction": {
+      "type": "string",
+      "enum": [
+        "inbound",
+        "outbound"
+      ],
+      "enumColors": [
+        "green",
+        "blue"
+      ],
+      "description": "Direction of the newest activity; inbound means the customer is awaiting a reply"
     },
     "unread_count": {
       "type": "number",
-      "default": 0
+      "default": 0,
+      "description": "Unread inbound activity: incremented on inbound writes, reset to 0 when the thread is opened"
+    },
+    "has_sms": {
+      "type": "boolean",
+      "default": false,
+      "description": "Thread has at least one SMS/MMS message (drives the SMS chip without scanning items)"
+    },
+    "has_email": {
+      "type": "boolean",
+      "default": false,
+      "description": "Thread has at least one email (drives the Email chip without scanning items)"
+    },
+    "has_calls": {
+      "type": "boolean",
+      "default": false,
+      "description": "Thread has at least one call (drives the Calls chip without scanning items)"
+    },
+    "is_starred": {
+      "type": "boolean",
+      "default": false,
+      "description": "Shop-wide star on this thread. Canonical star for Conversations; Customer.is_starred is deprecated."
+    },
+    "last_message_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "DEPRECATED \u2014 mirrors last_activity_at. Kept so older readers keep working; never read for sorting."
+    },
+    "last_message_preview": {
+      "type": "string",
+      "description": "DEPRECATED \u2014 mirrors last_activity_preview. Kept for older readers."
     },
     "assigned_employee_id": {
       "type": "string",
@@ -63,10 +132,35 @@
       "data.organization_id": "{{user.data.organization_id}}"
     },
     "create": {
-      "data.organization_id": "{{user.data.organization_id}}"
+      "user_condition": {
+        "role": "__deny__"
+      }
     },
     "update": {
-      "data.organization_id": "{{user.data.organization_id}}"
+      "$and": [
+        {
+          "data.organization_id": "{{user.data.organization_id}}"
+        },
+        {
+          "$or": [
+            {
+              "user_condition": {
+                "role": "owner"
+              }
+            },
+            {
+              "user_condition": {
+                "role": "admin"
+              }
+            },
+            {
+              "user_condition": {
+                "role": "user"
+              }
+            }
+          ]
+        }
+      ]
     },
     "delete": {
       "user_condition": {
