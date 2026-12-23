@@ -313,7 +313,6 @@ Each role has a default permission set defined in `lib/permissionsData.js`.
 ### Communications
 - `sendSms` — Sends SMS/MMS through Telnyx
 - `sendGmail` — Sends email via employee's connected Gmail
-- `twilioInbound` — Webhook handler for inbound SMS
 - `gmailOAuthStart` / `gmailOAuthCallback` — Gmail OAuth flow
 - `calendarOAuthStart` / `calendarOAuthCallback` — Google Calendar OAuth flow
 - `syncEventToGoogle` — Pushes scheduled events to Google Calendar
