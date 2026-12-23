@@ -8,6 +8,7 @@ import { formatPhoneDisplay } from "@/lib/phoneFormat";
 import CustomerSMSThread from "@/components/comms/CustomerSMSThread";
 import CallThreadView from "@/components/comms/CallThreadView";
 import LinkCustomerDialog from "@/components/messaging/LinkCustomerDialog";
+import ConversationStatusMenu from "@/components/messaging/ConversationStatusMenu";
 
 // Thread for a number that is not on file yet: the same SMS thread and call history, plus the
 // one action that matters — turning it into a customer thread.
@@ -47,16 +48,22 @@ export default function UnknownThreadPanel({ conversation, isMobile, onBack, onL
             <p className="text-[11px] text-muted-foreground">Not linked to a customer</p>
           </div>
         </div>
-        {(phone || email) && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setLinkOpen(true)}
-            className="h-7 text-xs gap-1.5 shrink-0"
-          >
-            <UserPlus className="w-3 h-3" /> Add Customer
-          </Button>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <ConversationStatusMenu
+            conversationId={conversation?.conversationId}
+            status={conversation?.status || "open"}
+          />
+          {(phone || email) && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setLinkOpen(true)}
+              className="h-7 text-xs gap-1.5 shrink-0"
+            >
+              <UserPlus className="w-3 h-3" /> Add Customer
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="flex gap-0 border-b shrink-0">

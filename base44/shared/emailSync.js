@@ -23,6 +23,7 @@ import {
   extractMessageBody,
 } from './gmail.js';
 import { recordActivity, messagePreview, threadJobFields } from './conversations.ts';
+import { bulkHintReason } from './bulkHint.js';
 
 const BATCH_SIZE = 6;
 const FALLBACK_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -45,6 +46,7 @@ export async function loadCustomerMap(base44, organizationId) {
 }
 
 // Thread bookkeeping (last activity, unread, channel flags) lives in shared/conversations.ts.
+// Bulk-mail triage hint (never auto-hides a thread) lives in shared/bulkHint.js.
 
 // Store one Gmail message as a CommMessage. Returns the created record, or null if skipped.
 async function storeMessage(base44, { msg, account, organizationId, emailToCustomer }) {
@@ -95,6 +97,17 @@ async function storeMessage(base44, { msg, account, organizationId, emailToCusto
     preview: messagePreview({ body: bodyText, subject: headers.subject, channel: 'Email' }),
     incrementUnread: direction === 'inbound',
   });
+
+  // Triage hint only: tag the thread, never move or hide it.
+  if (direction === 'inbound' && !conversation.bulk_hint) {
+    const reason = bulkHintReason(headers, fromEmails[0]);
+    if (reason) {
+      await base44.asServiceRole.entities.Conversation.update(conversation.id, {
+        bulk_hint: true,
+        bulk_hint_reason: reason,
+      });
+    }
+  }
 
   // Inbound mail carries no job signal: use the thread's job, else the customer's sole active
   // job. Outbound mail synced from the inbox is left unlinked.

@@ -289,8 +289,9 @@ export default function Sidebar() {
   const { data: conversationUnread = 0 } = useQuery({
     queryKey: ["conversations-sidebar-unread"],
     queryFn: async () => {
+      // Archived and spam threads are triaged away — they never nag from the sidebar.
       const page = await base44.entities.Conversation.filter(
-        { unread_count: { $gt: 0 } }, { limit: 500 },
+        { unread_count: { $gt: 0 }, status: { $nin: ["archived", "spam"] } }, { limit: 500 },
       );
       return (Array.isArray(page) ? page : page?.items || [])
         .reduce((sum, c) => sum + (Number(c.unread_count) || 0), 0);

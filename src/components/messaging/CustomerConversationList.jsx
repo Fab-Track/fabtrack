@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { MessageSquare, Search, Star } from "lucide-react";
+import ConversationTriageButtons from "@/components/messaging/ConversationTriageButtons";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNowStrict, parseISO, isValid } from "date-fns";
 import { formatPhoneDisplay } from "@/lib/phoneFormat";
@@ -20,6 +21,15 @@ const FILTERS = [
   { id: "unread", label: "Unread" },
   { id: "awaiting", label: "Awaiting Reply" },
   { id: "starred", label: "Starred" },
+  { id: "archived", label: "Archived" },
+  { id: "spam", label: "Spam" },
+];
+
+// Audience segments — customer threads front and center, unknowns in their own triage bucket.
+const SEGMENTS = [
+  { id: "customers", label: "Customers" },
+  { id: "unmatched", label: "Unmatched" },
+  { id: "all", label: "All" },
 ];
 
 const SORTS = [
@@ -55,7 +65,7 @@ function CustomerRow({ conversation, isSelected, onClick, onToggleStar, onLink }
     <div
       onClick={onClick}
       className={cn(
-        "w-full flex items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/60 cursor-pointer",
+        "group w-full flex items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/60 cursor-pointer",
         isSelected && "bg-primary/10 border-r-2 border-primary"
       )}
     >
@@ -85,6 +95,14 @@ function CustomerRow({ conversation, isSelected, onClick, onToggleStar, onLink }
                 Add Customer
               </button>
             )}
+            {conversation.bulkHint && (
+              <span
+                className="shrink-0 text-[9px] font-semibold uppercase tracking-wide text-amber-700 bg-amber-100 rounded px-1 py-px"
+                title={conversation.bulkHintReason || "Bulk email"}
+              >
+                Bulk
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-1 shrink-0">
             {conversation.lastActivityAt && (
@@ -97,6 +115,11 @@ function CustomerRow({ conversation, isSelected, onClick, onToggleStar, onLink }
                 {unreadCount > 9 ? "9+" : unreadCount}
               </span>
             )}
+            <ConversationTriageButtons
+              conversationId={conversation.conversationId}
+              status={conversation.status}
+              className="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity"
+            />
             {!isUnknown && (
               <button
                 onClick={(e) => { e.stopPropagation(); onToggleStar(conversation); }}
@@ -132,6 +155,7 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState("all");
+  const [segment, setSegment] = useState("customers");
   const [sortBy, setSortBy] = useState("recent");
   const [jobFilter, setJobFilter] = useState("all");
   const [linkTarget, setLinkTarget] = useState(null);
@@ -216,6 +240,9 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
           hasSMS: !!conv.has_sms,
           hasEmail: !!conv.has_email,
           starred: !!conv.is_starred,
+          status: conv.status || "open",
+          bulkHint: !!conv.bulk_hint,
+          bulkHintReason: conv.bulk_hint_reason || "",
         };
       });
   }, [conversationRows, customerMap, isOwner, myNumberId]);
@@ -234,16 +261,31 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [conversations]);
 
+  // The status view: the default views show open threads only; Archived and Spam are their own
+  // reversible buckets. A thread is never deleted, only moved.
+  const statusFilter = activeFilter === "archived" ? "archived" : activeFilter === "spam" ? "spam" : "open";
+
+  // New unknowns, so they are visible without living in the customer list.
+  const unmatchedCount = conversations.filter(
+    (c) => !c.customerId && (c.status || "open") === "open",
+  ).length;
+
   // Filters only narrow WHICH conversations appear; they never change the sort.
   const visible = useMemo(() => {
-    let result = conversations;
+    let result = conversations.filter(c => (c.status || "open") === statusFilter);
 
-    if (activeFilter === "calls") result = result.filter(c => c.hasCalls);
-    else if (activeFilter === "SMS") result = result.filter(c => c.hasSMS);
-    else if (activeFilter === "Email") result = result.filter(c => c.hasEmail);
-    else if (activeFilter === "unread") result = result.filter(c => c.unreadCount > 0);
-    else if (activeFilter === "awaiting") result = result.filter(c => c.awaiting);
-    else if (activeFilter === "starred") result = result.filter(c => c.starred);
+    if (segment === "customers") result = result.filter(c => !!c.customerId);
+    else if (segment === "unmatched") result = result.filter(c => !c.customerId);
+
+    // Channel chips work inside the open view; Archived/Spam are status views of their own.
+    if (statusFilter === "open") {
+      if (activeFilter === "calls") result = result.filter(c => c.hasCalls);
+      else if (activeFilter === "SMS") result = result.filter(c => c.hasSMS);
+      else if (activeFilter === "Email") result = result.filter(c => c.hasEmail);
+      else if (activeFilter === "unread") result = result.filter(c => c.unreadCount > 0);
+      else if (activeFilter === "awaiting") result = result.filter(c => c.awaiting);
+      else if (activeFilter === "starred") result = result.filter(c => c.starred);
+    }
 
     if (jobFilter !== "all") result = result.filter(c => c.jobId === jobFilter);
 
@@ -268,7 +310,7 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
       sorted.sort((a, b) => (b.lastActivityAt || "").localeCompare(a.lastActivityAt || ""));
     }
     return sorted;
-  }, [conversations, activeFilter, sortBy, search, jobFilter]);
+  }, [conversations, activeFilter, sortBy, search, jobFilter, segment, statusFilter]);
 
   async function handleToggleStar(conversation) {
     if (!conversation?.conversationId) return;
@@ -281,21 +323,34 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
     }
   }
 
-  const totalUnread = conversations.reduce((acc, c) => acc + c.unreadCount, 0);
-
   return (
     <div className="flex flex-col h-full">
       {/* Section header */}
       <div className="px-3 pt-3 pb-1 shrink-0">
-        <div className="flex items-center justify-between mb-2">
-          <p className="text-[10px] font-semibold tracking-widest text-muted-foreground uppercase">
-            Customers
-          </p>
-          {totalUnread > 0 && (
-            <span className="bg-orange-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">
-              {totalUnread > 99 ? "99+" : totalUnread}
-            </span>
-          )}
+        {/* Audience segment — customer threads front and center, unknowns in their own bucket */}
+        <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-lg bg-muted mb-2">
+          {SEGMENTS.map(s => (
+            <button
+              key={s.id}
+              onClick={() => setSegment(s.id)}
+              className={cn(
+                "flex items-center justify-center gap-1 rounded-md px-1 py-1 text-[11px] font-medium transition-colors",
+                segment === s.id
+                  ? "bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {s.label}
+              {s.id === "unmatched" && unmatchedCount > 0 && (
+                <span className={cn(
+                  "text-[9px] font-bold px-1 rounded-full",
+                  segment === s.id ? "bg-orange-500 text-white" : "bg-muted-foreground/20 text-muted-foreground"
+                )}>
+                  {unmatchedCount > 99 ? "99+" : unmatchedCount}
+                </span>
+              )}
+            </button>
+          ))}
         </div>
 
         {/* Search */}
@@ -365,7 +420,7 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
           <p className="text-xs text-muted-foreground px-4 py-3">Loading…</p>
         )}
         {!isLoading && visible.length === 0 && (
-          <p className="text-xs text-muted-foreground px-4 py-3">No conversations found.</p>
+          <p className="text-xs text-muted-foreground px-4 py-3">No conversations in this view.</p>
         )}
         {visible.map(conv => (
           <CustomerRow

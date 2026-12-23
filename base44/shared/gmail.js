@@ -184,6 +184,7 @@ export function parseMessageHeaders(headers) {
     date: get("Date"),
     cc: get("Cc"),
     replyTo: get("Reply-To"),
+    listUnsubscribe: get("List-Unsubscribe"),
   };
 }
 

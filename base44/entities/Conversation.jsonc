@@ -115,13 +115,25 @@
       "type": "string",
       "enum": [
         "open",
-        "closed"
+        "archived",
+        "spam"
       ],
       "enumColors": [
         "green",
-        "gray"
+        "gray",
+        "red"
       ],
-      "default": "open"
+      "default": "open",
+      "description": "Triage state. open threads appear in the Customers / Unmatched / All views; archived and spam are reversible buckets the user moves threads into. Nothing is ever deleted."
+    },
+    "bulk_hint": {
+      "type": "boolean",
+      "default": false,
+      "description": "Lightweight triage hint set by the email sync when an inbound email shows a clear bulk signal (List-Unsubscribe header or a no-reply/marketing sender). Never hides or auto-classifies the thread."
+    },
+    "bulk_hint_reason": {
+      "type": "string",
+      "description": "Why the bulk hint was set, e.g. 'List-Unsubscribe header' or 'No-reply sender (no-reply@...)' (nullable)"
     }
   },
   "required": [

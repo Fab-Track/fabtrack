@@ -14,11 +14,12 @@ import EmailThreadView from "./EmailThreadView";
 import EmailReplyComposer from "./EmailReplyComposer";
 import { useEmailThreads } from "./useEmailThreads";
 import ThreadJobLink from "@/components/messaging/ThreadJobLink";
+import ConversationStatusMenu from "@/components/messaging/ConversationStatusMenu";
 
 const timeOf = (m) => m?.sent_at || m?.created_date || "";
 
 // ── Summary header — computed across ALL channels (call + SMS + email) ─────────
-function CommSummaryHeader({ customer, messages, callLogs, onCompose, callButton = null, starred = false, onToggleStar, jobLink = null }) {
+function CommSummaryHeader({ customer, messages, callLogs, onCompose, callButton = null, starred = false, onToggleStar, jobLink = null, statusMenu = null }) {
   const sentCount = messages.filter(m => m.direction !== "inbound" && m.status !== "draft").length;
 
   // Every inbound/outbound touch on the customer's timeline, oldest first.
@@ -76,6 +77,7 @@ function CommSummaryHeader({ customer, messages, callLogs, onCompose, callButton
           </button>
         </div>
         <div className="flex items-center gap-2">
+          {statusMenu}
           {jobLink}
           {customer?.id && (
             <Button asChild size="sm" variant="outline" className="h-7 text-xs gap-1.5">
@@ -140,14 +142,17 @@ export default function CustomerCommTab({ customer, callButton = null, conversat
   const [activeChannel, setActiveChannel] = useState("SMS");
   const [composerOpen, setComposerOpen] = useState(false);
 
-  // The customer's canonical thread, when the page didn't hand one over (customer profile page).
+  // The thread row itself: by id when the page handed one over, else the customer's canonical thread.
   const { data: resolvedConversation } = useQuery({
-    queryKey: ["conversation", "customer", customer?.id],
-    queryFn: () => base44.entities.Conversation.filter(
-      { customer_id: customer.id }, { sort: "-last_activity_at", limit: 1 },
-    ),
-    select: (page) => (Array.isArray(page) ? page[0] : page?.items?.[0]) || null,
-    enabled: !!customer?.id,
+    queryKey: ["conversation", conversationId || `customer:${customer?.id}`],
+    queryFn: async () => {
+      if (conversationId) return base44.entities.Conversation.get(conversationId);
+      const page = await base44.entities.Conversation.filter(
+        { customer_id: customer.id }, { sort: "-last_activity_at", limit: 1 },
+      );
+      return (Array.isArray(page) ? page[0] : page?.items?.[0]) || null;
+    },
+    enabled: !!conversationId || !!customer?.id,
   });
 
   const threadId = conversationId || resolvedConversation?.id || null;
@@ -192,6 +197,12 @@ export default function CustomerCommTab({ customer, callButton = null, conversat
         starred={starred}
         onToggleStar={toggleStar}
         jobLink={<ThreadJobLink conversationId={threadId} customerId={customer?.id} />}
+        statusMenu={
+          <ConversationStatusMenu
+            conversationId={threadId}
+            status={resolvedConversation?.status || "open"}
+          />
+        }
       />
 
       {/* Channel tab switcher */}
