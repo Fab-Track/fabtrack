@@ -180,7 +180,7 @@ export default function CustomerConversationList({ selectedKey, onSelect, curren
   // A staff member assigned one shop number only sees that number's threads (plus email-only
   // threads, which carry no shop number).
   const { data: phoneNumbers = [] } = useQuery({
-    queryKey: ["twilio-phone-numbers"],
+    queryKey: ["phone-numbers"],
     queryFn: () => base44.entities.TwilioPhoneNumber.list("-is_main", 100),
     staleTime: 60000,
   });

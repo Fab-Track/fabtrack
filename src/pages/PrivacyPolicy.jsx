@@ -50,7 +50,7 @@ export default function PrivacyPolicy() {
           We do not sell your personal information. We may share data with:
         </p>
         <ul>
-          <li><strong>Service Providers:</strong> Hosting, payment processing (Stripe), and communication tools (Twilio, Google APIs).</li>
+          <li><strong>Service Providers:</strong> Hosting, payment processing (Stripe), and communication tools (Telnyx, Google APIs).</li>
           <li><strong>Legal Authorities:</strong> When required by law or to protect our rights.</li>
           <li><strong>Business Transfers:</strong> In connection with a merger or acquisition.</li>
         </ul>

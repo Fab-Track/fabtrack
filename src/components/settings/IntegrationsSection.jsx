@@ -72,7 +72,7 @@ const INTEGRATIONS = [
     icon: Smartphone,
     iconBg: "bg-indigo-50",
     iconColor: "text-indigo-600",
-    description: "A streamlined phone and SMS provider designed as an alternative to Twilio. Integration planned for a future release.",
+    description: "A streamlined phone and SMS provider. Integration planned for a future release.",
     component: ProjectBlueSection,
     comingSoon: true,
   },

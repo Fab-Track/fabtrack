@@ -27,7 +27,7 @@ export default function PhoneNumbersTable() {
   }, []);
 
   const { data: phoneNumbers = [], isLoading } = useQuery({
-    queryKey: ["twilioPhoneNumbers", orgId],
+    queryKey: ["phoneNumbers", orgId],
     queryFn: () => orgId ? base44.entities.TwilioPhoneNumber.filter({ organization_id: orgId }, "sort_order", 50) : [],
     enabled: !!orgId,
   });
@@ -49,7 +49,7 @@ export default function PhoneNumbersTable() {
   async function handleRemove(number) {
     if (!confirm(`Remove ${formatPhone(number.phone_number)} from FabTrack?`)) return;
     await base44.functions.invoke("managePhoneNumbers", { action: "removeNumber", number_id: number.id });
-    qc.invalidateQueries({ queryKey: ["twilioPhoneNumbers"] });
+    qc.invalidateQueries({ queryKey: ["phoneNumbers"] });
     qc.invalidateQueries({ queryKey: ["employees"] });
     toast.success("Number removed");
   }
@@ -82,7 +82,7 @@ export default function PhoneNumbersTable() {
       employee_id: employeeId || null,
       employee_name: employeeName || null,
     });
-    qc.invalidateQueries({ queryKey: ["twilioPhoneNumbers"] });
+    qc.invalidateQueries({ queryKey: ["phoneNumbers"] });
     qc.invalidateQueries({ queryKey: ["employees"] });
     toast.success(employeeId ? `Assigned to ${employeeName}` : "Number unassigned");
     setReassignDialog(null);

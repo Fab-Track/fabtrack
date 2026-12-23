@@ -23,7 +23,7 @@ export default function EmployeeSMSNumberSection({ employee, canEdit }) {
   const qc = useQueryClient();
 
   const { data: phoneNumbers = [] } = useQuery({
-    queryKey: ["twilioPhoneNumbers"],
+    queryKey: ["phoneNumbers"],
     queryFn: () => base44.entities.TwilioPhoneNumber.list("sort_order", 50),
   });
 
@@ -51,7 +51,7 @@ export default function EmployeeSMSNumberSection({ employee, canEdit }) {
           employee_id: null,
           employee_name: null,
         });
-        qc.invalidateQueries({ queryKey: ["twilioPhoneNumbers"] });
+        qc.invalidateQueries({ queryKey: ["phoneNumbers"] });
         qc.invalidateQueries({ queryKey: ["employees"] });
         qc.invalidateQueries({ queryKey: ["employee", employee.id] });
         toast.success("SMS number unassigned");
@@ -65,7 +65,7 @@ export default function EmployeeSMSNumberSection({ employee, canEdit }) {
       employee_id: employee.id,
       employee_name: employee.name,
     });
-    qc.invalidateQueries({ queryKey: ["twilioPhoneNumbers"] });
+    qc.invalidateQueries({ queryKey: ["phoneNumbers"] });
     qc.invalidateQueries({ queryKey: ["employees"] });
     qc.invalidateQueries({ queryKey: ["employee", employee.id] });
     toast.success("SMS number assigned");

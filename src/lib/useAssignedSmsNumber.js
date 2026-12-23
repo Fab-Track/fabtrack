@@ -14,7 +14,7 @@ export function useAssignedSmsNumber(userEmail, enabled = true) {
   });
 
   const { data: phoneNumbers = [] } = useQuery({
-    queryKey: ["twilioPhoneNumbers"],
+    queryKey: ["phoneNumbers"],
     queryFn: () => base44.entities.TwilioPhoneNumber.list("sort_order", 50),
     enabled,
     staleTime: 30000,

@@ -57,7 +57,7 @@ export default function TermsOfService() {
         <h2>6. Third-Party Integrations</h2>
         <p>
           The Service may integrate with third-party applications including Google
-          Workspace (Gmail, Google Calendar), Stripe, and Twilio. These integrations
+          Workspace (Gmail, Google Calendar), Stripe, and Telnyx. These integrations
           are subject to the respective third party's terms and privacy policies.
           We are not responsible for the practices of these third-party services.
         </p>

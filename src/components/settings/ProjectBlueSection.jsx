@@ -24,9 +24,9 @@ export default function ProjectBlueSection() {
       </div>
 
       <div className="bg-indigo-50/50 border border-indigo-100 rounded-lg p-3 text-xs text-indigo-800">
-        Project Blue is a streamlined phone and SMS provider designed as an alternative to Twilio.
-        Integration is planned for a future release. Once available, you'll be able to connect your
-        organization's Project Blue account here — just like Twilio.
+        Project Blue is a streamlined phone and SMS provider. Integration is planned for a future
+        release. Once available, you'll be able to connect your organization's Project Blue account
+        here alongside the shop numbers you already use.
       </div>
     </div>
   );
