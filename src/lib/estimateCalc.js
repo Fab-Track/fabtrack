@@ -122,7 +122,11 @@ export function priceLine(line, ctx, estMargin, frozen) {
   // With all four equal this is exactly the whole-job price the estimate had before.
   const bdNext = next.cost_breakdown || {};
   const p = componentPrices(bdNext, componentMargins(line, estMargin));
-  const total = r2(p.materials + p.powder_coat + p.fabrication + p.install);
+  // A price the estimator typed for the line wins over the margin math, on drafts and
+  // sent estimates alike. Blank falls back to the four priced components.
+  const total = hasMargin(line.custom_price)
+    ? r2(num(line.custom_price))
+    : r2(p.materials + p.powder_coat + p.fabrication + p.install);
   return { ...next, total, unit_cost: qty > 0 ? total / qty : 0 };
 }
 

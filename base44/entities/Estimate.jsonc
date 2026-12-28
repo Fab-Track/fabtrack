@@ -144,6 +144,10 @@
             "type": "number",
             "description": "Margin applied to this line's powder coat when it should differ from the line margin; empty = same as the line margin"
           },
+          "custom_price": {
+            "type": "number",
+            "description": "Price the estimator typed for this whole line. When set it replaces the margin-derived line total on drafts and sent estimates alike; empty = priced from the cost model and margins."
+          },
           "show_on_customer_estimate": {
             "type": "boolean",
             "description": "Whether this line appears on the customer estimate; absent = shown"

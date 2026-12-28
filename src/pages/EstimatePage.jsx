@@ -56,7 +56,11 @@ function cleanLine({ _id, _warn, _railing_style, _is_staircase, _staircase_type,
   if (!rest._railing_takeoff) delete rest._railing_takeoff;
   if (!rest.hours_override) delete rest.hours_override;
   if (rest.photo_url == null) delete rest.photo_url;
-  return { ...rest, quantity: num(rest.quantity), unit_cost: num(rest.unit_cost) };
+  if (!hasMargin(rest.custom_price)) delete rest.custom_price;
+  return {
+    ...rest, quantity: num(rest.quantity), unit_cost: num(rest.unit_cost),
+    ...(hasMargin(rest.custom_price) ? { custom_price: num(rest.custom_price) } : {}),
+  };
 }
 
 export default function EstimatePage() {
@@ -299,7 +303,7 @@ export default function EstimatePage() {
   }
 
   // show_on_customer_estimate survives this allow-list: it decides what the customer sees.
-  const publicLines = (list) => outLines(list).map(({ _is_railing, _railing_takeoff, hard_cost, cost_breakdown, install_hours, hours_override, margin_pct, _takeoff_locked, material_margin_pct, powder_coat_margin_pct, ...r }) => ({
+  const publicLines = (list) => outLines(list).map(({ _is_railing, _railing_takeoff, hard_cost, cost_breakdown, install_hours, hours_override, margin_pct, _takeoff_locked, material_margin_pct, powder_coat_margin_pct, custom_price, ...r }) => ({
     ...r, components: (r.components || []).map((c) => ({ component_type: c.component_type, name: c.name })),
   }));
   const estimateForView = {
