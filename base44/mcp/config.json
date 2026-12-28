@@ -5,6 +5,45 @@
       "LeadRequest": { "operations": [] },
       "LeadCloseReason": { "operations": [] },
       "SuperAdminAuditLog": { "operations": [] }
-    }
+    },
+    "functions": [
+      {
+        "name": "upload_job_attachment",
+        "title": "Upload job attachment",
+        "description": "Upload a file to a FabTrack job's Attachments tab. Decodes base64 content, stores the file, and creates the JobAttachment record in the job's organization. Call when the user wants a document or photo attached to a specific job. The category must be one the shop already has (use query_attachmentcategory to list them).",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "job_id": {
+              "type": "string",
+              "description": "Job record id to attach the file to (find it with query_job)."
+            },
+            "file_name": {
+              "type": "string",
+              "description": "File name with its extension, e.g. cut-list.pdf or front-porch.jpg."
+            },
+            "file_type": {
+              "type": "string",
+              "description": "MIME type of the file, e.g. application/pdf, image/jpeg. Defaults to application/octet-stream."
+            },
+            "category": {
+              "type": "string",
+              "description": "Existing attachment category name, matched case-insensitively, e.g. 'Cut List', 'House Plans', 'Inspiration Photos'. An unknown name is rejected with the valid list."
+            },
+            "file_content_base64": {
+              "type": "string",
+              "description": "The file's full contents as standard base64, without a data: prefix. Max 20 MB decoded."
+            }
+          },
+          "required": ["job_id", "file_name", "category", "file_content_base64"]
+        },
+        "handler": "uploadJobAttachment",
+        "annotations": {
+          "read_only_hint": false,
+          "destructive_hint": false,
+          "idempotent_hint": false
+        }
+      }
+    ]
   }
 }
