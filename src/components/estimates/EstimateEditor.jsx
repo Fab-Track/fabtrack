@@ -20,6 +20,7 @@ import { useJobDetailConfig } from "@/hooks/useJobDetailConfig";
 import { toast } from "sonner";
 import { useBackwardMoveGuard } from "@/lib/useBackwardMoveGuard.jsx";
 import { useWriteOrgId } from "@/lib/orgContext";
+import { nextEstimateNumber } from "@/lib/estimateNumber";
 
 const INSTALL_LOCATIONS = [
   "Interior — Main Staircase",
@@ -108,7 +109,7 @@ export default function EstimateEditor({ estimate, job, onClose, onCreateDeposit
   const backwardGuard = useBackwardMoveGuard(actorName);
 
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       // Validate — require service_category before Sent
       if (status === "Sent" && !serviceCategory) {
         toast.error("Please select a Primary Service Category before marking as Sent.");
@@ -140,13 +141,18 @@ export default function EstimateEditor({ estimate, job, onClose, onCreateDeposit
           approved_by_id: estimate?.approved_by_id || currentUser?.id,
         } : {}),
       };
-      return isNew
-        ? base44.entities.Estimate.create({
-            ...payload,
-            organization_id: writeOrgId,
-            share_token: crypto.randomUUID().replace(/-/g, ""),
-          })
-        : base44.entities.Estimate.update(estimate.id, payload);
+      if (isNew) {
+        // Same numbering as the job-page editor (EstimatePage). Only new estimates with no
+        // number are numbered — an existing estimate is never renumbered.
+        const number = estimate?.estimate_number || (await nextEstimateNumber(writeOrgId));
+        return base44.entities.Estimate.create({
+          ...payload,
+          organization_id: writeOrgId,
+          estimate_number: number,
+          share_token: crypto.randomUUID().replace(/-/g, ""),
+        });
+      }
+      return base44.entities.Estimate.update(estimate.id, payload);
     },
     // Surface the failure: the dialog stays open and the entered lines/notes are kept.
     onError: (error) => {
