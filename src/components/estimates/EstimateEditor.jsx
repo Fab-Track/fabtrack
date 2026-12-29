@@ -19,6 +19,7 @@ import LineItemCostBreakdown from "./LineItemCostBreakdown";
 import { useJobDetailConfig } from "@/hooks/useJobDetailConfig";
 import { toast } from "sonner";
 import { useBackwardMoveGuard } from "@/lib/useBackwardMoveGuard.jsx";
+import { useWriteOrgId } from "@/lib/orgContext";
 
 const INSTALL_LOCATIONS = [
   "Interior — Main Staircase",
@@ -65,6 +66,8 @@ function calcLine(line) {
 export default function EstimateEditor({ estimate, job, onClose, onCreateDepositInvoice, currentUser, prefillData }) {
   const qc = useQueryClient();
   const isNew = !estimate?.id;
+  // Same org source as the job-page editor (EstimatePage) — the create rule requires it.
+  const writeOrgId = useWriteOrgId();
 
   const [status, setStatus] = useState(estimate?.status || "Draft");
   const [serviceCategory, setServiceCategory] = useState(estimate?.service_category || "");
@@ -109,7 +112,9 @@ export default function EstimateEditor({ estimate, job, onClose, onCreateDeposit
       // Validate — require service_category before Sent
       if (status === "Sent" && !serviceCategory) {
         toast.error("Please select a Primary Service Category before marking as Sent.");
-        throw new Error("service_category required");
+        const validationError = new Error("service_category required");
+        validationError.silent = true; // already shown above
+        throw validationError;
       }
       const payload = {
         job_id: job.id,
@@ -136,8 +141,18 @@ export default function EstimateEditor({ estimate, job, onClose, onCreateDeposit
         } : {}),
       };
       return isNew
-        ? base44.entities.Estimate.create({ ...payload, share_token: crypto.randomUUID().replace(/-/g, "") })
+        ? base44.entities.Estimate.create({
+            ...payload,
+            organization_id: writeOrgId,
+            share_token: crypto.randomUUID().replace(/-/g, ""),
+          })
         : base44.entities.Estimate.update(estimate.id, payload);
+    },
+    // Surface the failure: the dialog stays open and the entered lines/notes are kept.
+    onError: (error) => {
+      if (error?.silent) return;
+      const message = error?.data?.message || error?.message || "Could not save the estimate. Please try again.";
+      toast.error(message);
     },
     onSuccess: async () => {
       const prevStatus = estimate?.status || "Draft";
