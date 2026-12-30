@@ -307,7 +307,7 @@ export default function RailingCalculatorModal({ open, onClose, job, onGenerateE
           </p>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
-            <Button size="sm" onClick={handleGenerate}>Preview Estimate</Button>
+            <Button size="sm" onClick={handleGenerate}>Generate estimate</Button>
           </div>
         </div>
       </DialogContent>

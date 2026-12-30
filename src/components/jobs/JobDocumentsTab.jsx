@@ -203,16 +203,9 @@ export default function JobDocumentsTab({ job }) {
     navigate(`/jobs/${job.id}/estimates/new`);
   }
 
-  async function handleRequote(declinedEst) {
-    // Archive the declined estimate by marking it superseded, then open new estimate
-    await base44.entities.Estimate.update(declinedEst.id, {
-      status: "Rejected",
-      notes: (declinedEst.notes ? declinedEst.notes + "\n\n" : "") + "[Superseded — Requote created]",
-    });
-    qc.invalidateQueries({ queryKey: ["estimates", job.id] });
-    // Navigate to new estimate with prefilled line items via query param
-    const params = new URLSearchParams({ requoteFrom: declinedEst.id });
-    navigate(`/jobs/${job.id}/estimates/new?${params.toString()}`);
+  function handleRequote(declinedEst) {
+    // The source is only marked Rejected once the replacement's first save succeeds.
+    navigate(`/jobs/${job.id}/estimates/new?requoteFrom=${declinedEst.id}`);
   }
 
   async function handleArchiveEstimate(est) {
@@ -223,7 +216,10 @@ export default function JobDocumentsTab({ job }) {
   function handleRailingCalcGenerate({ lineItems, total, notes, stylePhotoUrl, style, lnft }) {
     setRailingCalcOpen(false);
     setRailingPromptOpen(false);
-    navigate(`/jobs/${job.id}/estimates/new`);
+    // Hand the calculation to the rich estimate page as prefill instead of dropping it.
+    navigate(`/jobs/${job.id}/estimates/new`, {
+      state: { prefill: { lines: lineItems, notes, stylePhotoUrl, style, lnft } },
+    });
   }
 
   function openInvoice(inv = null, prefill = null) {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate, Link, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
@@ -70,6 +70,7 @@ function cleanLine({ _id, _warn, _railing_style, _is_staircase, _staircase_type,
 export default function EstimatePage() {
   const { jobId, estimateId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const qc = useQueryClient();
   const { user } = useAuth();
   const writeOrgId = useWriteOrgId();
@@ -107,6 +108,10 @@ export default function EstimatePage() {
   const [estimateDate, setEstimateDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const [expirationDate, setExpirationDate] = useState("");
   const [estimateNumber, setEstimateNumber] = useState("");
+  // Carried by a railing-calculator prefill: persisted here, displayed in a later build.
+  const [stylePhotoUrl, setStylePhotoUrl] = useState("");
+  const [railingStyle, setRailingStyle] = useState("");
+  const [railingLnft, setRailingLnft] = useState("");
   // Token minted by a save in this session — protects it from being re-minted before the record reloads.
   const mintedShareToken = useRef(null);
   // A date the estimator typed must never be overwritten by the validity window.
@@ -167,8 +172,59 @@ export default function EstimatePage() {
       setEstimateNumber(e.estimate_number || "");
       if (e.estimate_date) setEstimateDate(e.estimate_date);
       if (e.expiration_date) setExpirationDate(e.expiration_date);
+      setStylePhotoUrl(e.style_photo_url || "");
+      setRailingStyle(e.railing_style || "");
+      setRailingLnft(e.railing_lnft ?? "");
     }
   }, [existingEstimate, estimateId]);
+
+  // Prefill handoff for a new estimate: the railing calculator passes its payload as nav state,
+  // a requote passes ?requoteFrom=<id>. Nav state is mirrored to sessionStorage so a hard
+  // refresh mid-flow keeps the lines. One-shot, so a refetch can never re-apply it.
+  const prefillApplied = useRef(false);
+  const requoteSourceId = useRef(null);
+  const prefillKey = jobId ? `estimate-prefill:${jobId}` : null;
+  useEffect(() => {
+    if (!isNew || !jobId || prefillApplied.current === jobId) return;
+    prefillApplied.current = jobId;
+    requoteSourceId.current = null;
+
+    const readStored = () => {
+      if (!prefillKey) return null;
+      try {
+        const v = JSON.parse(sessionStorage.getItem(prefillKey) || "null");
+        if (!v || !v._at || Date.now() - v._at > 6 * 60 * 60 * 1000) return null;
+        return v;
+      } catch {
+        return null;
+      }
+    };
+
+    const fromState = location.state?.prefill || null;
+    if (fromState) sessionStorage.setItem(prefillKey, JSON.stringify({ ...fromState, _at: Date.now() }));
+    const prefill = fromState || readStored();
+
+    if (prefill) {
+      if (Array.isArray(prefill.lines) && prefill.lines.length) setLines(prefill.lines.map((l) => ({ ...l, _id: newId() })));
+      if (prefill.notes) setNotes(prefill.notes);
+      if (prefill.stylePhotoUrl) setStylePhotoUrl(prefill.stylePhotoUrl);
+      if (prefill.style) setRailingStyle(prefill.style);
+      if (prefill.lnft != null) setRailingLnft(prefill.lnft);
+      return;
+    }
+
+    requoteSourceId.current = new URLSearchParams(location.search).get("requoteFrom");
+    const srcId = requoteSourceId.current;
+    if (!srcId) return;
+    base44.entities.Estimate.get(srcId)
+      .then((src) => {
+        if (!src || src.job_id !== jobId) return;
+        setLines((src.line_items || []).filter((l) => !l._is_fuel).map((l) => ({ ...l, _id: newId() })));
+        setNotes(src.notes || "");
+        setServiceCategory(normalizeServiceCategory(src.service_category));
+      })
+      .catch(() => null);
+  }, [isNew, jobId]);
 
   // A brand-new estimate starts its fuel margin at the target, like every other row.
   const fuelInit = useRef(false);
@@ -257,6 +313,9 @@ export default function EstimatePage() {
         ...(existingEstimate?.share_token || mintedShareToken.current ? {} : { share_token: crypto.randomUUID().replace(/-/g, "") }),
         notes, internal_notes: internalNotes, customer_signature: signature, view_mode: viewMode,
         scope_inclusions: Array.isArray(scopeInclusions) ? scopeInclusions.map((s) => (s || "").trim()).filter(Boolean) : null,
+        ...(stylePhotoUrl ? { style_photo_url: stylePhotoUrl } : {}),
+        ...(railingStyle ? { railing_style: railingStyle } : {}),
+        ...(railingLnft !== "" && railingLnft != null ? { railing_lnft: num(railingLnft) } : {}),
         ...(finalStatus === "Approved" ? { approved_date: approvedDate || new Date().toISOString().split("T")[0] } : {}),
       };
       return isNew ? base44.entities.Estimate.create(payload) : base44.entities.Estimate.update(estimateId, payload);
@@ -280,8 +339,23 @@ export default function EstimatePage() {
       qc.invalidateQueries(["estimates", jobId]);
       qc.invalidateQueries(["estimate", estimateId]);
       qc.invalidateQueries(["job", jobId]);
-      if (isNew && saved?.id) navigate(`/jobs/${jobId}/estimates/${saved.id}`, { replace: true });
-      else toast.success("Estimate saved");
+      if (isNew && saved?.id) {
+        if (prefillKey) sessionStorage.removeItem(prefillKey);
+        // A requote only supersedes its source once the replacement actually exists.
+        const srcId = requoteSourceId.current;
+        requoteSourceId.current = null;
+        if (srcId) {
+          const src = await base44.entities.Estimate.get(srcId).catch(() => null);
+          if (src) {
+            await base44.entities.Estimate.update(srcId, {
+              status: "Rejected",
+              notes: (src.notes ? src.notes + "\n\n" : "") + "[Superseded — Requote created]",
+            });
+            qc.invalidateQueries({ queryKey: ["estimates", jobId] });
+          }
+        }
+        navigate(`/jobs/${jobId}/estimates/${saved.id}`, { replace: true });
+      } else toast.success("Estimate saved");
     },
     onError: (err) => {
       if (String(err?.message || "").includes("service_category")) {
