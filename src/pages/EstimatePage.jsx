@@ -172,6 +172,7 @@ export default function EstimatePage() {
       setNotes(e.notes || "");
       setInternalNotes(e.internal_notes || "");
       setSignature(e.customer_signature || "");
+      setApprovedDate(e.approved_date || "");
       setApprovalMethod(e.approval_method || "");
       setApprovalStamp(e.approved_at ? { method: e.approval_method || null, at: e.approved_at, by_name: e.approved_by_name || "" } : null);
       setViewMode(e.view_mode || "summary");
@@ -297,6 +298,8 @@ export default function EstimatePage() {
   const costLines = priced.filter((l) => lineKind(l) === "cost");
   const hardTotal = costLines.reduce((s, l) => s + num(l.hard_cost), 0) + fuel.cost;
   const calcPrice = costLines.reduce((s, l) => s + (l.total || 0), 0) + fuel.price;
+  // A legacy estimate's lines carry no cost breakdown, so its profit is unknown, not zero.
+  const hasCostBasis = costLines.some((l) => num(l.hard_cost) > 0);
 
   const actorName = user?.full_name || user?.email || "Team Member";
   // The stamp written by the save in flight, so the audit display updates without a refetch.
@@ -561,8 +564,9 @@ export default function EstimatePage() {
             </div>
             <ScopeEditor value={scopeInclusions} resolved={resolvedScope} onChange={setScopeInclusions} onReset={() => setScopeInclusions(null)} />
             <div className="grid md:grid-cols-2 gap-4">
-              <ProfitCard hard={hardTotal} price={calcPrice} />
-              <TotalsCard subtotal={subtotal} adjustments={adjustments} total={total} depositPct={settings?.deposit_pct ?? 50} terms={terms} jobMin={settings?.job_minimum || 0} />
+              <ProfitCard hard={hardTotal} price={calcPrice} tracked={hasCostBasis} />
+              <TotalsCard subtotal={subtotal} adjustments={adjustments} total={total} depositPct={settings?.deposit_pct ?? 50} terms={terms}
+                jobMin={status === "Draft" ? settings?.job_minimum || 0 : 0} />
             </div>
             <EstimateExtras s={{ estimateDate, setEstimateDate, expirationDate, setExpirationDate: (v) => { expiryTouched.current = true; setExpirationDate(v); }, status, setStatus, notes, setNotes, internalNotes, setInternalNotes, signature, setSignature, approvedDate, setApprovedDate, approvalMethod, setApprovalMethod, approvalStamp }} />
           </>

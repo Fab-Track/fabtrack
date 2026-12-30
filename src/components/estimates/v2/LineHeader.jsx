@@ -61,10 +61,12 @@ export default function LineHeader({ line, frozen, colors, locations, blended, o
       <div className="ml-auto flex items-center gap-2">
         <Badge
           variant="secondary"
-          className="whitespace-nowrap font-mono text-xs"
-          title={custom ? "Margin this custom price actually achieves" : "Blended margin across the four costs"}
+          className={`whitespace-nowrap font-mono text-xs ${blended == null ? "text-muted-foreground" : ""}`}
+          title={blended == null
+            ? "No cost on this line yet, so its margin isn't tracked"
+            : custom ? "Margin this custom price actually achieves" : "Blended margin across the four costs"}
         >
-          {blended}% {custom ? "actual" : "blended"}
+          {blended == null ? "margin not tracked" : `${blended}% ${custom ? "actual" : "blended"}`}
         </Badge>
 
         {custom ? (

@@ -29,7 +29,9 @@ export default function LineBlock({ line, idx, estMargin, frozen, ctx, item, col
   const baseInst = line._install_hours_base != null ? line._install_hours_base : line.install_hours;
   const fabHrs = ov.fabrication != null ? ov.fabrication : baseFab;
   const instHrs = ov.install != null ? ov.install : baseInst;
-  const blended = num(line.total) > 0 ? r2((1 - num(line.hard_cost) / num(line.total)) * 100) : 0;
+  // No cost on any component means no margin to state; the header then shows "—" instead of 0%/100%.
+  const hasBasis = num(bd.materials) + num(bd.powder_coat) + num(bd.fabrication) + num(bd.install) > 0;
+  const blended = hasBasis && num(line.total) > 0 ? r2((1 - num(line.hard_cost) / num(line.total)) * 100) : null;
 
   const setHours = (key, raw) => {
     const next = { ...ov };
