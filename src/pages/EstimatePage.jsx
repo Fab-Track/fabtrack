@@ -18,6 +18,7 @@ import SendEstimatePanel from "@/components/estimates/SendEstimatePanel";
 import { generateEstimatePDF } from "@/lib/estimatePdf";
 import useCostGroupData from "@/components/catalog/costgroups/useCostGroupData";
 import CatalogPicker from "@/components/estimates/v2/CatalogPicker";
+import SaveToCatalogDialog from "@/components/estimates/v2/SaveToCatalogDialog";
 import PrimaryCategorySelect from "@/components/estimates/v2/PrimaryCategorySelect";
 import LineRow from "@/components/estimates/v2/LineRow";
 import LineBlock from "@/components/estimates/v2/LineBlock";
@@ -83,6 +84,7 @@ export default function EstimatePage() {
   const [sendPanelOpen, setSendPanelOpen] = useState(false);
   const [sentBanner, setSentBanner] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [catalogLine, setCatalogLine] = useState(null);
   const [takeoffLine, setTakeoffLine] = useState(null);
 
   const [status, setStatus] = useState("Draft");
@@ -420,6 +422,11 @@ export default function EstimatePage() {
     }]);
     setPickerOpen(false);
   }
+  // A saved line becomes a linked item so it isn't offered for saving twice.
+  function handleCatalogSaved(item) {
+    if (catalogLine?._id) setLines((prev) => prev.map((l) => (l._id === catalogLine._id ? { ...l, service_catalog_id: item.id } : l)));
+    cat.refresh();
+  }
   function addCustom() {
     setLines((p) => [...p, { ...baseLine, _id: newId(), is_fixed_price: true, service_name: "", description: "" }]);
     setPickerOpen(false);
@@ -433,6 +440,10 @@ export default function EstimatePage() {
       const l = real[i];
       if (!(l.service_name || "").trim()) return toast.error(`Line ${i + 1} has no service name.`);
       if (!(l.description || "").trim()) return toast.error(`Line ${i + 1}${l.service_name ? ` (${l.service_name})` : ""} has no description.`);
+      // Cost-group lines must say where they install; fixed add-ons have no location of their own.
+      if (lineKind(l) === "cost" && (!l.install_location || l.install_location === "N/A")) {
+        return toast.error(`Line ${i + 1}${l.service_name ? ` (${l.service_name})` : ""} needs an install location.`);
+      }
     }
     setView("customer");
     setSendPanelOpen(true);
@@ -450,6 +461,9 @@ export default function EstimatePage() {
     discount_percent: discount, markup_percent: markup, overhead_percent: overhead, tax_percent: tax, subtotal, total,
     notes, view_mode: viewMode, estimate_number: estimateNumber, estimate_date: estimateDate, expiration_date: expirationDate, customer_signature: signature,
     scope_inclusions: resolvedScope,
+    // An unsaved estimate has no record to read these from, so they are passed explicitly.
+    style_photo_url: stylePhotoUrl, railing_style: railingStyle,
+    railing_lnft: railingLnft === "" || railingLnft == null ? null : num(railingLnft),
   };
   const customerDoc = buildCustomerDoc({
     estimate: estimateForView, settings, customer, businessInfo,
@@ -512,6 +526,16 @@ export default function EstimatePage() {
 
         {view === "internal" ? (
           <>
+            {stylePhotoUrl && (
+              <div className="bg-card border rounded-xl p-4 flex items-start gap-4">
+                <img src={stylePhotoUrl} alt={railingStyle || "Style reference"} className="max-h-40 rounded-lg border object-cover" />
+                <div className="text-sm space-y-0.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Style reference</p>
+                  <p className="font-semibold">{railingStyle || "Railing style"}</p>
+                  {railingLnft !== "" && railingLnft != null && <p className="text-muted-foreground">{railingLnft} lnft</p>}
+                </div>
+              </div>
+            )}
             <div className="bg-card border rounded-xl">
                 <div className="flex items-center justify-between p-4">
                   <h2 className="text-lg font-bold">Line items</h2>
@@ -526,7 +550,8 @@ export default function EstimatePage() {
                     onChange={changeLine} onRemove={(i) => setLines((p) => p.filter((_, k) => k !== i))} onTakeoff={setTakeoffLine} />
                 ) : (
                   <LineRow key={l._id} line={l} idx={idx} frozen={frozen}
-                    onChange={changeLine} onRemove={(i) => setLines((p) => p.filter((_, k) => k !== i))} />
+                    onChange={changeLine} onRemove={(i) => setLines((p) => p.filter((_, k) => k !== i))}
+                    onSaveToCatalog={setCatalogLine} />
                 ))}
                 {priced.length === 0 && <p className="text-sm text-muted-foreground text-center py-8 border-t">No line items yet. Click "Add from catalog".</p>}
                 <FuelRow fuel={fuel} miles={miles} setMiles={setMiles} extra={extra} setExtra={setExtra}
@@ -562,6 +587,7 @@ export default function EstimatePage() {
         )}
       </div>
       <CatalogPicker open={pickerOpen} onOpenChange={setPickerOpen} categories={cat.categories} items={cat.items} onPick={addFromCatalog} onCustom={addCustom} />
+      <SaveToCatalogDialog line={catalogLine} categories={cat.categories} onClose={() => setCatalogLine(null)} onSaved={handleCatalogSaved} />
       <TakeoffDialog
         line={takeoffLine}
         materials={cat.materials}

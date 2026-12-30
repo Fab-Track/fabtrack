@@ -31,10 +31,19 @@ export default function LineHeader({ line, frozen, colors, locations, blended, o
         </div>
       </div>
 
-      <Select value={line.install_location || "N/A"} onValueChange={(v) => onChange({ install_location: v })}>
-        <SelectTrigger className="h-8 w-[150px] text-xs" disabled={frozen}><SelectValue placeholder="Install location" /></SelectTrigger>
-        <SelectContent>{locations.map((l) => <SelectItem key={l} value={l} className="text-xs">{l}</SelectItem>)}</SelectContent>
-      </Select>
+      <div className="flex items-center gap-1">
+        <Select value={line.install_location || "N/A"} onValueChange={(v) => onChange({ install_location: v })}>
+          <SelectTrigger
+            aria-required
+            className={`h-8 w-[150px] text-xs ${!frozen && (!line.install_location || line.install_location === "N/A") ? "border-destructive/60" : ""}`}
+            disabled={frozen}
+          >
+            <SelectValue placeholder="Install location" />
+          </SelectTrigger>
+          <SelectContent>{locations.map((l) => <SelectItem key={l} value={l} className="text-xs">{l}</SelectItem>)}</SelectContent>
+        </Select>
+        <span className="text-xs font-bold text-destructive" title="Install location is required">*</span>
+      </div>
 
       <Select value={line.color || "none"} onValueChange={(v) => onChange({ color: v === "none" ? "" : v })}>
         <SelectTrigger className="h-8 w-[110px] text-xs" disabled={frozen}><SelectValue placeholder="Color" /></SelectTrigger>

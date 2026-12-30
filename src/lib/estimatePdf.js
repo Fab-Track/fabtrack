@@ -12,7 +12,19 @@ const fmtDate = (v) => {
 // PDF of the customer estimate. Takes the allow-listed customer doc
 // (see buildCustomerDoc) so it can never contain internal costing.
 // Mirrors CustomerEstimateDoc: header -> line items -> totals -> payment schedule -> agreement.
-export function generateEstimatePDF(d) {
+// Loads the style photo for the PDF; resolves null when it can't be fetched or decoded.
+function loadImage(url) {
+  return new Promise((resolve) => {
+    if (!url) return resolve(null);
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+export async function generateEstimatePDF(d) {
   const doc = new jsPDF({ unit: "mm", format: "letter" });
   const W = 215.9, M = 18, bottom = 262;
   const showLoc = (d.lines || []).some((l) => (l.location || "").trim());
@@ -40,6 +52,24 @@ export function generateEstimatePDF(d) {
   if (validLine) at(validLine, W - M, 33.5, { align: "right" });
   doc.setTextColor(0);
   y = 40;
+
+  // Style reference photo, when the estimate carries one. An unreadable image never breaks the PDF.
+  const styleImg = await loadImage(d.style_photo_url);
+  if (styleImg) {
+    const scale = Math.min(60 / styleImg.width, 42 / styleImg.height, 1);
+    const w = styleImg.width * scale, h = styleImg.height * scale;
+    try {
+      doc.addImage(styleImg, /\.png(\?|$)/i.test(d.style_photo_url || "") ? "PNG" : "JPEG", M, y, w, h);
+      y += h + 2;
+      const caption = [d.railing_style, d.railing_lnft != null && d.railing_lnft !== "" ? `${d.railing_lnft} lnft` : ""].filter(Boolean).join(" — ");
+      if (caption) {
+        doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(100);
+        txt(caption, M); doc.setTextColor(0);
+        y += 4;
+      }
+      y += 4;
+    } catch { /* skip a photo the PDF cannot draw */ }
+  }
 
   doc.setFillColor(244, 242, 238); doc.rect(M, y - 4.5, W - M * 2, 7, "F");
   doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(100);

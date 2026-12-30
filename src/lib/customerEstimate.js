@@ -99,6 +99,10 @@ export function buildCustomerDoc({ estimate, settings, customer, businessInfo, a
       : deriveScopeInclusions(items, { fuelPrice, fuelSeparate: !!estimate?.fuel_show_as_separate_line }),
     valid_days: settings?.estimate_valid_days ?? 30,
     status: estimate?.status || "Draft",
+    // Style reference carried in from the railing calculator; shown by StylePhoto and the PDF.
+    style_photo_url: estimate?.style_photo_url || "",
+    railing_style: estimate?.railing_style || "",
+    railing_lnft: estimate?.railing_lnft ?? null,
     lines: foldCustomerLines(items, { fuelPrice, fuelSeparate: !!estimate?.fuel_show_as_separate_line }),
     deposit_pct: settings?.deposit_pct ?? 50,
     terms: customer?.payment_terms === "Custom" ? `Net ${customer.payment_terms_custom_days || 0}` : customer?.payment_terms || "Net 15",
