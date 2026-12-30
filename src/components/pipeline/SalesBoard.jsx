@@ -213,8 +213,10 @@ export default function SalesBoard({ jobs = [], sortOrder = "newest" }) {
   const { users: allUsers = [] } = useOrgUsers();
   const estimatorReps = allUsers
     .filter(u => {
-      const role = (u.role || "").toLowerCase();
-      return role === "estimator" || role === "owner" || role === "admin";
+      const held = (u.roles && u.roles.length ? u.roles : [u.role])
+        .filter(Boolean)
+        .map(r => String(r).toLowerCase());
+      return held.some(r => r === "estimator" || r === "owner" || r === "admin");
     })
     .map(u => ({ id: u.id, name: u.displayName }))
     .sort((a, b) => (a.name || "").localeCompare(b.name || ""));

@@ -51,8 +51,10 @@ export default function ClosedLeadsReport() {
   const repMap = useMemo(() => {
     const map = {};
     orgUsers.forEach(u => {
-      const role = (u.role || "").toLowerCase();
-      if (["estimator", "owner", "admin"].includes(role)) {
+      const held = (u.roles && u.roles.length ? u.roles : [u.role])
+        .filter(Boolean)
+        .map(r => String(r).toLowerCase());
+      if (held.some(r => ["estimator", "owner", "admin"].includes(r))) {
         map[u.id] = u.displayName;
       }
     });

@@ -1,22 +1,36 @@
 import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { base44 } from "@/api/base44Client";
 import { useAuth } from "@/lib/AuthContext";
 
 /**
- * Loads org Users and Employees, and returns Users enriched with a `displayName`
- * that prefers full_name, falls back to the linked Employee's name, then email.
+ * Loads the caller's organization members through the getOrgMembers function,
+ * a scoped members-only read that works for every role. The User entity stays
+ * closed to non-admins, so it is never listed directly here.
  *
- * This ensures internal employee dropdowns always show the person's real name
- * (e.g. "Dawson Hone") instead of their login email when full_name is empty.
+ * Employees are still loaded, but only to resolve a person's real name
+ * (e.g. "Dawson Hone") when their login has no full_name.
  */
 export function useOrgUsers() {
   const { isAuthenticated } = useAuth();
-  // Never ask for Users before a session exists — the request would 401.
-  const { data: directUsers = [] } = useQuery({
+
+  const { data: members = [], error, isError } = useQuery({
     queryKey: ["users"],
-    queryFn: () => base44.entities.User.list("full_name", 200),
+    queryFn: async () => {
+      try {
+        const res = await base44.functions.invoke("getOrgMembers", {});
+        return res.data?.members || [];
+      } catch (e) {
+        toast.error("Couldn't load your team", {
+          description: e?.response?.data?.error || e?.message,
+        });
+        throw e;
+      }
+    },
     enabled: isAuthenticated,
+    retry: false,
   });
+
   const { data: employees = [] } = useQuery({
     queryKey: ["employees"],
     queryFn: () => base44.entities.Employee.list("name", 200),
@@ -28,33 +42,16 @@ export function useOrgUsers() {
     if (emp.user_id) empByUserId[emp.user_id] = emp.name;
   }
 
-  // Listing Users directly can come back empty for app roles the platform does
-  // not treat as admins. Staff records carry the same user_id, so they are used
-  // as the roster in that case and internal pickers are never blank.
-  let users = directUsers;
-  if (!users.length) {
-    const seen = new Set();
-    users = [];
-    for (const emp of employees) {
-      if (!emp.user_id || seen.has(emp.user_id)) continue;
-      seen.add(emp.user_id);
-      users.push({
-        id: emp.user_id,
-        full_name: emp.name || emp.email || "",
-        email: emp.email || "",
-        role: emp.role || "",
-        roles: emp.role ? [emp.role] : [],
-        organization_id: emp.organization_id,
-      });
-    }
-  }
-
-  const enriched = users.map(u => ({
-    ...u,
-    displayName: empByUserId[u.id] || u.full_name || u.email,
+  const users = members.map(m => ({
+    id: m.user_id,
+    full_name: m.full_name || "",
+    email: m.email || "",
+    role: (m.roles && m.roles[0]) || "",
+    roles: m.roles || [],
+    displayName: empByUserId[m.user_id] || m.full_name || m.email,
   }));
 
-  return { users: enriched, employees };
+  return { users, employees, error, isError };
 }
 
 /**
