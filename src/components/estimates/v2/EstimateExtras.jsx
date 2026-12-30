@@ -1,4 +1,6 @@
 import React from "react";
+import { CheckCircle2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,7 +30,7 @@ export default function EstimateExtras({ s }) {
           <h3 className="font-semibold">Customer Approval</h3>
           {s.status === "Approved" ? (
             // An approved estimate is history: the stamp is read-only, never an empty method picker.
-            <ApprovalStamp stamp={s.approvalStamp} method={s.approvalMethod} approvedDate={s.approvedDate} signature={s.signature} />
+            <ApprovalStamp stamp={s.approvalStamp} method={s.approvalMethod} approvedDate={s.approvedDate} signature={s.signature} printedName={s.printedName} />
           ) : (
             <>
               {/* Recorded now, before the estimate is approved; afterwards the stamp is read-only. */}
@@ -43,8 +45,17 @@ export default function EstimateExtras({ s }) {
               </div>
               <div className="grid md:grid-cols-2 gap-4 max-w-lg">
                 <div className="space-y-1.5"><Label className="text-xs">Accepted By</Label>
-                  <Input placeholder="Customer name or initials" value={s.signature} onChange={(e) => { s.setSignature(e.target.value); if (e.target.value) s.setStatus("Approved"); }} /></div>
+                  <Input placeholder="Customer name or initials" value={s.signature} onChange={(e) => s.setSignature(e.target.value)} /></div>
                 <div className="space-y-1.5"><Label className="text-xs">Accepted Date</Label><Input type="date" value={s.approvedDate} onChange={(e) => s.setApprovedDate(e.target.value)} /></div>
+              </div>
+              {/* Approve in one explicit step, so the method and signer are recorded before the status flips. */}
+              <div className="flex items-center gap-3 flex-wrap">
+                <Button size="sm" onClick={s.approve} disabled={!String(s.signature || "").trim() || s.saving}>
+                  <CheckCircle2 className="w-4 h-4 mr-1.5" />{s.saving ? "Approving…" : "Approve estimate"}
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  Records {s.approvalMethod || "Customer Signed"} by {s.actorName || "you"} and locks the estimate.
+                </p>
               </div>
             </>
           )}

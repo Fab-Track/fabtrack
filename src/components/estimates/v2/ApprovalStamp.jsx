@@ -15,9 +15,10 @@ const fmtStamp = (v) => {
 
 // The read-only audit stamp of an approved estimate: who approved it, how, when and the signature.
 // A legacy estimate may only carry approved_date and a typed signature, so both fall back.
-export default function ApprovalStamp({ stamp, method, approvedDate, signature }) {
+export default function ApprovalStamp({ stamp, method, approvedDate, signature, printedName }) {
   const when = fmtStamp(stamp?.at) || fmt(approvedDate);
-  const byName = stamp?.by_name || "";
+  // A customer e-signature records the signer in customer_printed_name, so fall back to it.
+  const byName = stamp?.by_name || printedName || "";
   const methodLabel = stamp?.method || method || "";
   const sig = (signature || "").trim();
   const drawn = /^svg:/i.test(sig);

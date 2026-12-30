@@ -314,12 +314,16 @@ export default function EstimatePage() {
       if (finalStatus === "Sent" && !serviceCategoryValue) throw new Error("service_category required");
       const orgId = writeOrgId || user?.organization_id;
       const number = isNew && !estimateNumber ? await nextEstimateNumber(orgId) : estimateNumber;
+      // Only a real transition into Approved is an approval event; re-saving a legacy approved
+      // record must not invent a timestamp for it.
+      const becomingApproved = finalStatus === "Approved" && existingEstimate?.status !== "Approved";
       // The approval audit stamp: an existing stamp is preserved, otherwise this approval sets it.
       const stamp = finalStatus === "Approved" ? {
-        method: approvalMethod || existingEstimate?.approval_method || null,
-        at: existingEstimate?.approved_at || new Date().toISOString(),
-        by_name: existingEstimate?.approved_by_name || actorName,
-        by_id: existingEstimate?.approved_by_id || user?.id,
+        // A typed signature with no method chosen is a customer sign-off, not an unknown.
+        method: approvalMethod || existingEstimate?.approval_method || (String(signature || "").trim() ? "Customer Signed" : null),
+        at: existingEstimate?.approved_at || (becomingApproved ? new Date().toISOString() : null),
+        by_name: existingEstimate?.approved_by_name || (becomingApproved ? actorName : null),
+        by_id: existingEstimate?.approved_by_id || (becomingApproved ? user?.id || null : null),
       } : null;
       savedStamp.current = stamp;
       const payload = {
@@ -568,7 +572,13 @@ export default function EstimatePage() {
               <TotalsCard subtotal={subtotal} adjustments={adjustments} total={total} depositPct={settings?.deposit_pct ?? 50} terms={terms}
                 jobMin={status === "Draft" ? settings?.job_minimum || 0 : 0} />
             </div>
-            <EstimateExtras s={{ estimateDate, setEstimateDate, expirationDate, setExpirationDate: (v) => { expiryTouched.current = true; setExpirationDate(v); }, status, setStatus, notes, setNotes, internalNotes, setInternalNotes, signature, setSignature, approvedDate, setApprovedDate, approvalMethod, setApprovalMethod, approvalStamp }} />
+            <EstimateExtras s={{
+              estimateDate, setEstimateDate, expirationDate, setExpirationDate: (v) => { expiryTouched.current = true; setExpirationDate(v); },
+              status, setStatus, notes, setNotes, internalNotes, setInternalNotes,
+              signature, setSignature, approvedDate, setApprovedDate, approvalMethod, setApprovalMethod, approvalStamp,
+              printedName: existingEstimate?.customer_printed_name, actorName,
+              approve: () => save.mutate("Approved"), saving: save.isPending,
+            }} />
           </>
         ) : (
           <div className="max-w-4xl mx-auto w-full">

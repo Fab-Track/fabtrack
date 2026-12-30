@@ -246,6 +246,8 @@ Deno.serve(async (req) => {
       approved_date: now.split('T')[0],
       approved_at: now,
       approval_method: 'e-sign',
+      // The signer is the approver on a customer e-signature; approved_by_id stays null (not a user).
+      approved_by_name: customerName,
       agreement_text_snapshot: agreementText,
     };
     await base44.asServiceRole.entities.Estimate.update(estimateId, estimateUpdate);
