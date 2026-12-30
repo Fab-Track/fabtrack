@@ -185,6 +185,7 @@ export default function SalesBoard({ jobs = [], sortOrder = "newest" }) {
   const [closingLead, setClosingLead] = useState(null);
   const [deletingJob, setDeletingJob] = useState(null);
   const [promoteRepId, setPromoteRepId] = useState(null);
+  const [promotePending, setPromotePending] = useState(false);
   const { user } = useAuth();
   const effectiveRole = useEffectiveRole(user?.role || "admin");
   const isOwner = effectiveRole.toLowerCase() === "owner";
@@ -336,67 +337,31 @@ export default function SalesBoard({ jobs = [], sortOrder = "newest" }) {
   async function handlePromoteConfirm(note) {
     if (!promoting) return;
     const job = promoting;
+    setPromotePending(true);
 
-    // Create the Shop Pipeline job carrying over customer, scope, amount, install target
+    // Move this same job record onto the Shop board — never clone it, so its number stays put
     try {
       const pickedRep = estimatorReps.find(r => r.id === promoteRepId);
-      const shopJobData = {
-        organization_id: job.organization_id,
-        job_number: job.job_number,
-        customer_id: job.customer_id || "",
-        customer_name: job.customer_name || "",
-        job_name: job.job_name || "",
-        job_type: job.job_type || "",
-        pipeline_board: "Shop",
-        stage: "New Jobs Landed — Needs Approval",
-        stage_entered_at: new Date().toISOString(),
-        last_activity_date: new Date().toISOString(),
-        status: "Approved",
-        site_address: job.site_address || "",
-        onsite_contact_name: job.onsite_contact_name || "",
-        onsite_contact_phone: job.onsite_contact_phone || "",
-        expected_install_date: job.expected_install_date || "",
-        promised_install_date: job.promised_install_date || "",
-        design_details: job.design_details || "",
-        powder_coat_color: job.powder_coat_color || "",
-        powder_coat_code: job.powder_coat_code || "",
-        assigned_rep_id: promoteRepId || job.assigned_rep_id || "",
-        assigned_rep_name: pickedRep?.name || job.assigned_rep_name || "",
-        assigned_estimator: job.assigned_estimator || promoteRepId || "",
-        assigned_estimator_name: job.assigned_estimator_name || estimatorReps.find(r => r.id === promoteRepId)?.name || "",
-        estimate_total: job.estimate_total || 0,
-        customer_approval_status: "approved",
-        notes: [],
-        stage_history: [{
-          from_board: "Sales",
-          to_board: "Shop",
-          from_stage: "Won",
-          to_stage: "New Jobs Landed — Needs Approval",
-          timestamp: new Date().toISOString(),
-          user_id: user?.id || "",
-          user_name: user?.full_name || user?.displayName || "",
-          note: note || "Won → auto-created Shop job",
-        }],
-      };
+      const update = buildStageTransition(job, "Shop", "New Jobs Landed — Needs Approval", note || "Won → moved to Shop", user);
+      update.customer_approval_status = "approved";
+      if (promoteRepId) {
+        update.assigned_rep_id = promoteRepId;
+        update.assigned_rep_name = pickedRep?.name || job.assigned_rep_name || "";
+        update.assigned_estimator = promoteRepId;
+        update.assigned_estimator_name = pickedRep?.name || job.assigned_estimator_name || "";
+      }
 
-      await base44.entities.Job.create(shopJobData);
+      await base44.entities.Job.update(job.id, update);
 
-      // Mark the original Sales lead as closed (Won)
-      await base44.entities.Job.update(job.id, {
-        is_lead_closed: true,
-        lead_closed_at: new Date().toISOString(),
-        lead_outcome: "Won — Deposit Received",
-        lead_outcome_category: "Won",
-        last_activity_date: new Date().toISOString(),
-      });
-
-      toast.success(`Shop job created for "${job.job_name}"`);
+      toast.success(`"${job.job_name}" moved to the Shop board`);
       qc.invalidateQueries({ queryKey: ["jobs"] });
       qc.invalidateQueries({ queryKey: ["salesBoardEstimates"] });
       setPromoting(null);
       setPromoteRepId(null);
     } catch (err) {
-      toast.error("Failed to create Shop job: " + (err.message || "Unknown error"));
+      toast.error("Failed to move job to Shop: " + (err.message || "Unknown error"));
+    } finally {
+      setPromotePending(false);
     }
   }
 
@@ -470,18 +435,18 @@ export default function SalesBoard({ jobs = [], sortOrder = "newest" }) {
       <StageTransitionDialog
         open={!!promoting}
         onClose={() => { setPromoting(null); setPromoteRepId(null); }}
-        title="Create Shop Job?"
+        title="Move Job to Shop?"
         message={
           (invoicesByJob[promoting?.id] || []).length === 0
-            ? `Are you sure you want to create a Shop job for "${promoting?.job_name}"? No deposit invoice exists yet.`
-            : `"${promoting?.job_name}" has a deposit. Create a Shop job under "New Jobs Landed — Needs Approval"?`
+            ? `Move "${promoting?.job_name}" to the Shop board under "New Jobs Landed — Needs Approval"? No deposit invoice exists yet.`
+            : `"${promoting?.job_name}" has a deposit. Move it to the Shop board under "New Jobs Landed — Needs Approval"?`
         }
         fromStage="Won"
         toStage="New Jobs Landed — Needs Approval"
         toBoard="Shop"
-        confirmLabel="Yes, Create Shop Job"
+        confirmLabel="Yes, Move to Shop"
         onConfirm={handlePromoteConfirm}
-        isPending={moveMutation.isPending}
+        isPending={moveMutation.isPending || promotePending}
         repSelector={{
           reps: estimatorReps,
           selectedRepId: promoteRepId,

@@ -66,8 +66,5 @@ export function isJobStalled(job) {
   return differenceInDays(new Date(), lastActivity) > 5;
 }
 
-export function generateJobNumber() {
-  const year = new Date().getFullYear();
-  const seq = String(Math.floor(Math.random() * 999) + 1).padStart(3, "0");
-  return `HCMW-${year}-${seq}`;
-}
+// Job numbers come from one org + year scoped sequence, resolved server-side
+// (base44/functions/assignJobNumber) — never generated randomly on the client.

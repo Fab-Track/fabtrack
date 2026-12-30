@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { useNavigate } from "react-router-dom";
@@ -10,7 +10,6 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ArrowLeft, Save, Lock, MapPin } from "lucide-react";
 import { Link } from "react-router-dom";
-import { generateJobNumber } from "@/lib/jobHelpers";
 import CustomerCombobox from "@/components/customers/CustomerCombobox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuth } from "@/lib/AuthContext";
@@ -58,7 +57,7 @@ export default function NewJob() {
   );
 
   const [form, setForm] = useState({
-    job_number: generateJobNumber(),
+    job_number: "",
     job_name: "",
     customer_id: prefilledCustomerId,
     customer_name: prefilledCustomerName,
@@ -96,6 +95,23 @@ export default function NewJob() {
   });
 
   const [pipelineError, setPipelineError] = useState("");
+  const [numberError, setNumberError] = useState("");
+  const [suggestedNumber, setSuggestedNumber] = useState("");
+  const [checkingNumber, setCheckingNumber] = useState(false);
+
+  // Next free number comes from the shared org + year sequence, never a random draw
+  useEffect(() => {
+    let cancelled = false;
+    base44.functions.invoke("assignJobNumber", {})
+      .then((res) => {
+        const data = res?.data || {};
+        if (cancelled || !data.number) return;
+        setSuggestedNumber(data.suggested || data.number);
+        setForm(prev => (prev.job_number ? prev : { ...prev, job_number: data.number }));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   const selectedCustomer = useMemo(() =>
     customers.find(c => c.id === form.customer_id) || null,
@@ -105,6 +121,10 @@ export default function NewJob() {
   const createMutation = useMutation({
     mutationFn: async (data) => {
       const newJob = await base44.entities.Job.create(data);
+
+      // Two creates can race for the same number; the server then moves this job to the next free one
+      const verified = await base44.functions.invoke("assignJobNumber", { job_id: newJob.id }).catch(() => null);
+      if (verified?.data?.number) newJob.job_number = verified.data.number;
 
       // A job-only site address is always saved to the customer's locations directory
       if (form.customer_id && form.site_address?.trim() && !form.location_id) {
@@ -161,7 +181,7 @@ export default function NewJob() {
     }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     // Every job must be explicitly placed on a pipeline board and stage
@@ -171,7 +191,32 @@ export default function NewJob() {
     }
     setPipelineError("");
 
+    // The typed number is a suggestion: re-checked on save and replaced if it is taken
+    setNumberError("");
+    setCheckingNumber(true);
+    let jobNumber = form.job_number.trim();
+    try {
+      const res = await base44.functions.invoke("assignJobNumber", { desired_number: form.job_number });
+      const data = res?.data || {};
+      if (data.suggested) setSuggestedNumber(data.suggested);
+      if (data.available === false) {
+        setNumberError(`${data.conflict} is already used in this organization. Next free number: ${data.suggested}.`);
+        return;
+      }
+      if (data.number) jobNumber = data.number;
+    } catch (err) {
+      // The check is a guard, not a gate: with a typed number we keep going and the
+      // post-create verification repairs any collision.
+      if (!jobNumber) {
+        setNumberError(err?.response?.data?.error || "Could not get a job number. Try again.");
+        return;
+      }
+    } finally {
+      setCheckingNumber(false);
+    }
+
     const { notes_text, site_street, site_city, site_state, site_zip, site_location_name, ...rest } = form;
+    rest.job_number = jobNumber;
     rest.status = stageToStatus(rest.pipeline_board, rest.stage);
 
     // Customer known but no site contact picked yet (e.g. arriving from the customer page)
@@ -222,9 +267,29 @@ export default function NewJob() {
               <Label className="text-xs">Job Number</Label>
               <Input
                 value={form.job_number}
-                onChange={e => updateField("job_number", e.target.value)}
+                onChange={e => { updateField("job_number", e.target.value); setNumberError(""); }}
                 className="font-mono text-sm"
+                placeholder={suggestedNumber || "Next number…"}
               />
+              <p className="text-[10px] text-muted-foreground mt-1">
+                Suggested next number: {suggestedNumber || "…"}
+              </p>
+              {numberError && (
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-destructive">
+                  <span>{numberError}</span>
+                  {suggestedNumber && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() => { updateField("job_number", suggestedNumber); setNumberError(""); }}
+                    >
+                      Use {suggestedNumber}
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
 
             <div>
@@ -558,9 +623,9 @@ export default function NewJob() {
           <Link to="/jobs">
             <Button type="button" variant="outline">Cancel</Button>
           </Link>
-          <Button type="submit" disabled={createMutation.isPending}>
+          <Button type="submit" disabled={createMutation.isPending || checkingNumber}>
             <Save className="w-4 h-4 mr-1.5" />
-            {createMutation.isPending ? "Creating..." : "Create Job"}
+            {createMutation.isPending ? "Creating..." : checkingNumber ? "Checking number..." : "Create Job"}
           </Button>
         </div>
       </form>

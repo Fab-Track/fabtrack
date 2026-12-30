@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
+import { nextJobNumber, ensureJobNumberUnique } from '../../shared/jobNumber.js';
 
 Deno.serve(async (req) => {
   try {
@@ -43,12 +44,8 @@ Deno.serve(async (req) => {
         type: 'Homeowner',
       });
 
-      // Generate job number: ORGSLUG-YYYY-001
-      const year = new Date().getFullYear();
-      const orgSlug = (updatedOrg.slug || updatedOrg.name || 'SHOP')
-        .replace(/[^a-zA-Z0-9]/g, '')
-        .toUpperCase()
-        .slice(0, 6);
+      // Org + year scoped sequence, shared with every other job create path
+      const { number: jobNumber } = await nextJobNumber(base44.asServiceRole, { orgId });
 
       // Map quick status → pipeline board + stage
       const statusMap = {
@@ -62,7 +59,7 @@ Deno.serve(async (req) => {
 
       createdJob = await base44.asServiceRole.entities.Job.create({
         organization_id: orgId,
-        job_number: `${orgSlug}-${year}-001`,
+        job_number: jobNumber,
         customer_id: customer.id,
         customer_name: customer.name,
         job_name: job_details.job_name,
@@ -83,6 +80,10 @@ Deno.serve(async (req) => {
         last_activity_date: now,
         lead_source: 'Manual',
       });
+    }
+
+    if (createdJob) {
+      await ensureJobNumberUnique(base44.asServiceRole, { orgId, job: createdJob });
     }
 
     // ── 3. Invite team members (best-effort) ──

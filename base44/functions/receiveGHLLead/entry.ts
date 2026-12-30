@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { nextJobNumber, ensureJobNumberUnique } from '../../shared/jobNumber.js';
 
 const VALID_JOB_TYPES = ["Fence", "Gate", "Railing", "Staircase", "Custom Structure", "Other"];
 
@@ -43,10 +44,8 @@ export default async function(req) {
       });
     }
 
-    // Generate a job number
-    const year = new Date().getFullYear();
-    const seq = String(Math.floor(Math.random() * 9999) + 1).padStart(4, "0");
-    const jobNumber = `HCMW-${year}-${seq}`;
+    // Org + year scoped sequence: max + 1, guarded against collisions
+    const { number: jobNumber } = await nextJobNumber(base44.asServiceRole, { orgId });
 
     const now = new Date().toISOString();
     const jobName = `${name} — ${jobType === "Other" ? "Quote Request" : jobType}`;
@@ -82,6 +81,9 @@ export default async function(req) {
       job_level_data: sitePhotos ? { site_photos: sitePhotos } : undefined
     });
 
+    // If a concurrent create took the number first, move this job to the next free one
+    const uniqueJobNumber = (await ensureJobNumberUnique(base44.asServiceRole, { orgId, job })) || jobNumber;
+
     // In-app notification
     await base44.asServiceRole.entities.Notification.create({
       organization_id: orgId,
@@ -93,7 +95,7 @@ export default async function(req) {
       target_roles: ["admin", "owner", "estimator"]
     });
 
-    return Response.json({ success: true, job_id: job.id, customer_id: customer.id, job_number: jobNumber });
+    return Response.json({ success: true, job_id: job.id, customer_id: customer.id, job_number: uniqueJobNumber });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });
   }

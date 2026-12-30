@@ -1,5 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
 import { normalizeE164 } from '../../shared/telnyx.ts';
+import { nextJobNumber, ensureJobNumberUnique } from '../../shared/jobNumber.js';
 
 const CONSENT_TEXT = "I agree to receive text messages from High Country Metal Works about my project, quotes, and invoices. Msg & data rates may apply. Reply STOP to opt out, HELP for help.";
 
@@ -38,10 +39,8 @@ export default async function(req) {
       });
     }
 
-    // Generate a job number
-    const year = new Date().getFullYear();
-    const seq = String(Math.floor(Math.random() * 9999) + 1).padStart(4, "0");
-    const jobNumber = `HCMW-${year}-${seq}`;
+    // Org + year scoped sequence: max + 1, guarded against collisions
+    const { number: jobNumber } = await nextJobNumber(base44.asServiceRole, { orgId });
 
     // Create the job in the Sales pipeline
     const now = new Date().toISOString();
@@ -71,6 +70,9 @@ export default async function(req) {
         note: `Lead submitted via website form. Phone: ${phone}. Email: ${email}.`,
       }],
     });
+
+    // If a concurrent create took the number first, move this job to the next free one
+    const uniqueJobNumber = (await ensureJobNumberUnique(base44.asServiceRole, { orgId, job })) || jobNumber;
 
     // In-app notification (no email credits used)
     await base44.asServiceRole.entities.Notification.create({
@@ -102,7 +104,7 @@ export default async function(req) {
       }
     }
 
-    return Response.json({ success: true, job_id: job.id, customer_id: customer.id, job_number: jobNumber });
+    return Response.json({ success: true, job_id: job.id, customer_id: customer.id, job_number: uniqueJobNumber });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });
   }
