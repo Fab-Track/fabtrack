@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Download, Plus, Send, Save, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
-import { format, addDays } from "date-fns";
+import { format, addDays, parseISO } from "date-fns";
 import { useBackwardMoveGuard } from "@/lib/useBackwardMoveGuard.jsx";
 import { useAuth } from "@/lib/AuthContext";
 import { useWriteOrgId } from "@/lib/orgContext";
@@ -97,10 +97,12 @@ export default function EstimatePage() {
   const [approvedDate, setApprovedDate] = useState("");
   const [viewMode, setViewMode] = useState("summary");
   const [estimateDate, setEstimateDate] = useState(format(new Date(), "yyyy-MM-dd"));
-  const [expirationDate, setExpirationDate] = useState(format(addDays(new Date(), 30), "yyyy-MM-dd"));
+  const [expirationDate, setExpirationDate] = useState("");
   const [estimateNumber, setEstimateNumber] = useState("");
   // Token minted by a save in this session — protects it from being re-minted before the record reloads.
   const mintedShareToken = useRef(null);
+  // A date the estimator typed must never be overwritten by the validity window.
+  const expiryTouched = useRef(false);
 
   const { data: job } = useQuery({
     queryKey: ["job", jobId],
@@ -128,8 +130,8 @@ export default function EstimatePage() {
     enabled: !!user?.organization_id,
   });
   const businessInfo = org
-    ? { name: org.name, logo_url: org.logo_url || null, address: org.address || null, phone: org.phone || null }
-    : { name: "High Country Metal Works", logo_url: null, address: null, phone: null };
+    ? { name: org.name, logo_url: org.logo_url || null, address: org.address || null, phone: org.phone || null, email: org.email || null }
+    : { name: "High Country Metal Works", logo_url: null, address: null, phone: null, email: null };
 
   // Populate once per estimate (refetch on focus must not wipe unsaved edits)
   const populatedFor = useRef(null);
@@ -166,6 +168,14 @@ export default function EstimatePage() {
       setFuelMarginPct(settings.default_target_margin_pct);
     }
   }, [isNew, settings]);
+
+  // The expiry is the estimate date plus the org's validity window, so the stored date and
+  // the printed "Valid through" line are one source of truth.
+  useEffect(() => {
+    if (!isNew || expiryTouched.current || !estimateDate) return;
+    const days = settings?.estimate_valid_days ?? 30;
+    setExpirationDate(format(addDays(parseISO(estimateDate), days), "yyyy-MM-dd"));
+  }, [isNew, estimateDate, settings?.estimate_valid_days]);
 
   const frozen = status !== "Draft";
   const estMargin = targetMargin ?? settings?.default_target_margin_pct ?? 33.3;
@@ -216,7 +226,7 @@ export default function EstimatePage() {
       const number = isNew && !estimateNumber ? await nextEstimateNumber(orgId) : estimateNumber;
       const payload = {
         organization_id: writeOrgId, job_id: jobId, job_number: job?.job_number, status: finalStatus,
-        estimate_number: number, estimate_date: estimateDate, expiration_date: expirationDate,
+        estimate_number: number, estimate_date: estimateDate, expiration_date: expirationDate || estimateDate,
         line_items: outLines(priced), subtotal, discount_percent: discount, markup_percent: markup, overhead_percent: overhead, tax_percent: tax, total,
         target_margin_pct: estMargin, miles_one_way: num(miles), extra_trips: num(extra),
         fuel_margin_pct: hasMargin(fuelMarginPct) ? num(fuelMarginPct) : null, fuel_show_as_separate_line: !!fuelSeparate,
@@ -393,7 +403,7 @@ export default function EstimatePage() {
               <ProfitCard hard={hardTotal} price={calcPrice} />
               <TotalsCard subtotal={subtotal} adjustments={adjustments} total={total} depositPct={settings?.deposit_pct ?? 50} terms={terms} jobMin={settings?.job_minimum || 0} />
             </div>
-            <EstimateExtras s={{ estimateDate, setEstimateDate, expirationDate, setExpirationDate, status, setStatus, notes, setNotes, internalNotes, setInternalNotes, signature, setSignature, approvedDate, setApprovedDate }} />
+            <EstimateExtras s={{ estimateDate, setEstimateDate, expirationDate, setExpirationDate: (v) => { expiryTouched.current = true; setExpirationDate(v); }, status, setStatus, notes, setNotes, internalNotes, setInternalNotes, signature, setSignature, approvedDate, setApprovedDate }} />
           </>
         ) : (
           <div className="max-w-4xl mx-auto w-full">

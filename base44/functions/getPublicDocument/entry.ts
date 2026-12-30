@@ -109,8 +109,15 @@ Deno.serve(async (req) => {
       }));
       documentPayload = {
         share_token: doc.share_token || null,
-        business: { name: businessInfo?.name || 'High Country Metal Works', address: businessInfo?.address || '' },
+        business: {
+          name: businessInfo?.name || 'High Country Metal Works',
+          address: businessInfo?.address || '',
+          phone: businessInfo?.phone || '',
+          email: businessInfo?.email || '',
+        },
         estimate_number: doc.estimate_number || '',
+        estimate_date: doc.estimate_date || null,
+        expiration_date: doc.expiration_date || null,
         valid_days: mainSettings.estimate_valid_days ?? 30,
         status: doc.status || 'Draft',
         lines,

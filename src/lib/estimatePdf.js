@@ -1,42 +1,61 @@
 import jsPDF from "jspdf";
-import { format, parseISO } from "date-fns";
+import { format, parseISO, isValid } from "date-fns";
 import { money } from "@/lib/costGroups";
+
+// "yyyy-MM-dd" (or an ISO timestamp) -> "December 30, 2026"; anything unparseable -> "".
+const fmtDate = (v) => {
+  if (!v) return "";
+  const d = parseISO(v);
+  return isValid(d) ? format(d, "MMMM d, yyyy") : "";
+};
 
 // PDF of the customer estimate. Takes the allow-listed customer doc
 // (see buildCustomerDoc) so it can never contain internal costing.
+// Mirrors CustomerEstimateDoc: header -> line items -> totals -> payment schedule -> agreement.
 export function generateEstimatePDF(d) {
   const doc = new jsPDF({ unit: "mm", format: "letter" });
   const W = 215.9, M = 18, bottom = 262;
+  const showLoc = (d.lines || []).some((l) => (l.location || "").trim());
+  const descWidth = showLoc ? 76 : 150;
   const colX = { loc: 98, qty: 150, amt: W - M };
   let y = 24;
 
   const brk = (need) => { if (y + need > bottom) { doc.addPage(); y = 24; } };
   const txt = (t, x, o) => doc.text(String(t), x, y, o);
+  const at = (t, x, yy, o) => doc.text(String(t), x, yy, o);
 
+  // Header: business + contact on the left, number and dates on the right.
   doc.setFont("helvetica", "bold"); doc.setFontSize(16);
-  txt(d.business.name, M);
+  at(d.business.name, M, 24);
   doc.setFont("courier", "normal"); doc.setFontSize(10);
-  txt(d.estimate_number, W - M, { align: "right" });
-  y += 5;
+  at(d.estimate_number, W - M, 24, { align: "right" });
   doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(100);
-  txt(d.business.address || "", M);
-  txt(`Valid ${d.valid_days} days`, W - M, { align: "right" });
+  if (d.business.address) at(d.business.address, M, 29);
+  const contact = [d.business.phone, d.business.email].filter(Boolean);
+  if (contact.length) at(`Questions? ${contact.join(" · ")}`, M, 33.5);
+  const issued = fmtDate(d.estimate_date);
+  const validThrough = fmtDate(d.expiration_date);
+  if (issued) at(`Date ${issued}`, W - M, 29, { align: "right" });
+  const validLine = validThrough ? `Valid through ${validThrough}` : d.valid_days ? `Valid ${d.valid_days} days` : "";
+  if (validLine) at(validLine, W - M, 33.5, { align: "right" });
   doc.setTextColor(0);
-  y += 10;
+  y = 40;
 
   doc.setFillColor(244, 242, 238); doc.rect(M, y - 4.5, W - M * 2, 7, "F");
   doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(100);
-  txt("DESCRIPTION", M + 2); txt("INSTALL LOCATION", colX.loc); txt("QTY", colX.qty, { align: "right" }); txt("AMOUNT", colX.amt, { align: "right" });
+  txt("DESCRIPTION", M + 2);
+  if (showLoc) txt("INSTALL LOCATION", colX.loc);
+  txt("QTY", colX.qty, { align: "right" }); txt("AMOUNT", colX.amt, { align: "right" });
   doc.setTextColor(0);
   y += 8;
 
-  d.lines.forEach((l) => {
-    const desc = doc.splitTextToSize(l.description || "", 76);
+  (d.lines || []).forEach((l) => {
+    const desc = l.description ? doc.splitTextToSize(l.description, descWidth) : [];
     brk(8 + desc.length * 4);
     doc.setFont("helvetica", "bold"); doc.setFontSize(9.5);
-    txt(`${l.name}${l.color ? " — " + l.color : ""}`, M + 2);
+    txt(l.name, M + 2);
     doc.setFont("helvetica", "normal"); doc.setFontSize(9);
-    txt(l.location || "—", colX.loc);
+    if (showLoc) txt(l.location, colX.loc);
     txt(l.qty == null ? "" : `${l.qty} ${l.unit || ""}`.trim(), colX.qty, { align: "right" });
     doc.setFont("helvetica", "bold"); txt(money(l.amount), colX.amt, { align: "right" });
     doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(90);
@@ -47,14 +66,19 @@ export function generateEstimatePDF(d) {
     y += 6;
   });
 
-  brk(60);
   const row = (label, val, bold, size = 10) => {
     doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize(size);
     txt(label, 120); txt(val, colX.amt, { align: "right" }); y += size > 10 ? 8 : 6;
   };
-  y += 2;
+
+  brk(40); y += 2;
   row("Subtotal", money(d.subtotal));
   row("Total", money(d.total), true, 13);
+
+  brk(30); y += 2;
+  doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(100);
+  txt("PAYMENT SCHEDULE", 120);
+  doc.setTextColor(0); y += 6;
   row(`${d.deposit_pct}% deposit to schedule`, money(d.deposit));
   row(`Balance on completion · ${d.terms}`, money(d.balance));
 

@@ -7,12 +7,26 @@ const r2 = (n) => Math.round(num(n) * 100) / 100;
 
 const FUEL_NOTE = "· includes fuel & travel";
 
+// A description that just restates the line name would print the style twice. Drop the
+// repeat and keep only the meaningful remainder.
+export function cleanLineDescription(name, description) {
+  const n = (name || "").trim();
+  const d = (description || "").trim();
+  if (!d || !n) return d;
+  const lowerN = n.toLowerCase();
+  const lowerD = d.toLowerCase();
+  if (lowerD === lowerN) return "";
+  if (!lowerD.startsWith(lowerN)) return d;
+  const rest = d.slice(n.length).replace(/^[\s\-—–:,.·]+/, "").trim();
+  return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : "";
+}
+
 // Estimate line -> customer line. Nothing internal survives this mapping.
 function customerLine(l) {
+  const name = l.service_name || "";
   return {
-    name: l.service_name || "",
-    color: l.color || "",
-    description: l.description || "",
+    name,
+    description: cleanLineDescription(name, l.description),
     location: !l.install_location || l.install_location === "N/A" ? "" : l.install_location,
     qty: l.quantity ?? null,
     unit: l.unit || "",
@@ -69,8 +83,15 @@ export function buildCustomerDoc({ estimate, settings, customer, businessInfo, a
   const storedFuel = items.filter((l) => l._is_fuel).reduce((s, l) => s + r2(l.total), 0);
   const fuelPrice = estimate?.fuel_price != null ? r2(estimate.fuel_price) : storedFuel;
   const doc = {
-    business: { name: businessInfo?.name || "High Country Metal Works", address: businessInfo?.address || "" },
+    business: {
+      name: businessInfo?.name || "High Country Metal Works",
+      address: businessInfo?.address || "",
+      phone: businessInfo?.phone || "",
+      email: businessInfo?.email || "",
+    },
     estimate_number: estimate?.estimate_number || "",
+    estimate_date: estimate?.estimate_date || "",
+    expiration_date: estimate?.expiration_date || "",
     valid_days: settings?.estimate_valid_days ?? 30,
     status: estimate?.status || "Draft",
     lines: foldCustomerLines(items, { fuelPrice, fuelSeparate: !!estimate?.fuel_show_as_separate_line }),
