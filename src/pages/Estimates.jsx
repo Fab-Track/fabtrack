@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { FileText, Plus, ChevronRight, CalendarClock } from "lucide-react";
 import { format, parseISO } from "date-fns";
-import EstimateEditor from "@/components/estimates/EstimateEditor";
+import { useNavigate } from "react-router-dom";
 
 const STATUS_STYLES = {
   Draft: "bg-muted text-muted-foreground",
@@ -23,12 +23,10 @@ const STATUS_STYLES = {
 };
 
 export default function Estimates() {
+  const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [showFollowUps, setShowFollowUps] = useState(false);
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [activeEstimate, setActiveEstimate] = useState(null);
-  const [activeJob, setActiveJob] = useState(null);
   const [newJobSearch, setNewJobSearch] = useState("");
   const [pickJobOpen, setPickJobOpen] = useState(false);
 
@@ -42,10 +40,12 @@ export default function Estimates() {
     queryFn: () => base44.entities.Job.list("-created_date", 200),
   });
 
-  function openEditor(est, job) {
-    setActiveEstimate(est);
-    setActiveJob(job);
-    setEditorOpen(true);
+  // Both entry points open the rich estimate page, never the old modal editor.
+  function openEstimate(est, job) {
+    const jobId = est?.job_id || job?.id;
+    if (!jobId) return;
+    if (est?.id) navigate(`/jobs/${jobId}/estimates/${est.id}`);
+    else navigate(`/jobs/${jobId}/estimates/new`);
   }
 
   function openNew() {
@@ -112,7 +112,7 @@ export default function Estimates() {
               <Card
                 key={est.id}
                 className="hover:shadow-md transition-shadow cursor-pointer"
-                onClick={() => openEditor(est, job)}
+                onClick={() => openEstimate(est, job)}
               >
                 <CardContent className="p-4 flex items-center justify-between">
                   <div className="flex items-center gap-4">
@@ -160,26 +160,13 @@ export default function Estimates() {
               <button
                 key={j.id}
                 className="w-full text-left px-3 py-2 rounded-lg border hover:bg-muted transition-colors"
-                onClick={() => { setPickJobOpen(false); openEditor(null, j); }}
+                onClick={() => { setPickJobOpen(false); openEstimate(null, j); }}
               >
                 <p className="text-sm font-medium">{j.job_name}</p>
                 <p className="text-xs text-muted-foreground font-mono">{j.job_number}</p>
               </button>
             ))}
           </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Full-screen editor */}
-      <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
-        <DialogContent className="max-w-5xl h-[90vh] p-0 flex flex-col overflow-hidden">
-          {activeJob && (
-            <EstimateEditor
-              estimate={activeEstimate}
-              job={activeJob}
-              onClose={() => setEditorOpen(false)}
-            />
-          )}
         </DialogContent>
       </Dialog>
     </div>
