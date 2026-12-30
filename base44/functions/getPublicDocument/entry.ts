@@ -96,17 +96,27 @@ Deno.serve(async (req) => {
       // Customer-safe line rows only. Which rows itemize and where fuel lands is decided by the
       // shared rule on the client (src/lib/customerEstimate), never here, so the share page,
       // the customer view and the PDF cannot disagree. Amounts are read, never recomputed.
-      const lines = (doc.line_items || []).map((l: any) => ({
-        service_name: l.service_name || '',
-        color: l.color || '',
-        description: l.description || '',
-        install_location: l.install_location || '',
-        quantity: l.quantity ?? null,
-        unit: l.unit || '',
-        total: l.total || 0,
-        show_on_customer_estimate: l.show_on_customer_estimate === false ? false : null,
-        _is_fuel: !!l._is_fuel,
-      }));
+      // Presence flags only — the amounts behind them never leave the server. They let the
+      // shared "Included" rule run on the public page exactly as it does internally.
+      const lines = (doc.line_items || []).map((l: any) => {
+        const bd = l.cost_breakdown || {};
+        return {
+          service_name: l.service_name || '',
+          color: l.color || '',
+          description: l.description || '',
+          install_location: l.install_location || '',
+          quantity: l.quantity ?? null,
+          unit: l.unit || '',
+          total: l.total || 0,
+          show_on_customer_estimate: l.show_on_customer_estimate === false ? false : null,
+          _is_fuel: !!l._is_fuel,
+          has_cost_model: !!l.cost_breakdown || (l.components || []).length > 0,
+          has_materials: (l.components || []).length > 0 || Number(bd.materials) > 0,
+          has_powder_coat: Number(bd.powder_coat) > 0,
+          has_fabrication: Number(bd.fabrication) > 0,
+          has_install: Number(l.install_hours) > 0 || Number(bd.install) > 0,
+        };
+      });
       documentPayload = {
         share_token: doc.share_token || null,
         business: {
@@ -118,6 +128,7 @@ Deno.serve(async (req) => {
         estimate_number: doc.estimate_number || '',
         estimate_date: doc.estimate_date || null,
         expiration_date: doc.expiration_date || null,
+        scope_inclusions: Array.isArray(doc.scope_inclusions) ? doc.scope_inclusions : null,
         valid_days: mainSettings.estimate_valid_days ?? 30,
         status: doc.status || 'Draft',
         lines,

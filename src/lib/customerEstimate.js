@@ -1,3 +1,5 @@
+import { deriveScopeInclusions } from "@/lib/estimateScope";
+
 // The single rule for what a customer sees. Internal costs, margins, labor hours and
 // takeoffs never reach this file: it reads only the sell side of a line (total) plus the
 // two visibility flags. The customer view and the PDF come through buildCustomerDoc;
@@ -92,6 +94,9 @@ export function buildCustomerDoc({ estimate, settings, customer, businessInfo, a
     estimate_number: estimate?.estimate_number || "",
     estimate_date: estimate?.estimate_date || "",
     expiration_date: estimate?.expiration_date || "",
+    inclusions: Array.isArray(estimate?.scope_inclusions)
+      ? estimate.scope_inclusions
+      : deriveScopeInclusions(items, { fuelPrice, fuelSeparate: !!estimate?.fuel_show_as_separate_line }),
     valid_days: settings?.estimate_valid_days ?? 30,
     status: estimate?.status || "Draft",
     lines: foldCustomerLines(items, { fuelPrice, fuelSeparate: !!estimate?.fuel_show_as_separate_line }),
@@ -109,10 +114,14 @@ export function buildCustomerDoc({ estimate, settings, customer, businessInfo, a
 // the public page, the customer view and the PDF can never disagree.
 export function applyCustomerFold(payload) {
   if (!payload) return payload;
+  const lines = payload.lines || [];
+  const fuel = { fuelPrice: payload.fuel_price || 0, fuelSeparate: !!payload.fuel_show_as_separate_line };
   const doc = {
     ...payload,
     deposit_pct: payload.deposit_pct ?? 50,
-    lines: foldCustomerLines(payload.lines || [], { fuelPrice: payload.fuel_price || 0, fuelSeparate: !!payload.fuel_show_as_separate_line }),
+    // The public rows carry presence flags instead of cost amounts, so the same rule runs here.
+    inclusions: Array.isArray(payload.scope_inclusions) ? payload.scope_inclusions : deriveScopeInclusions(lines, fuel),
+    lines: foldCustomerLines(lines, fuel),
   };
   return withTotals(doc, payload.total);
 }

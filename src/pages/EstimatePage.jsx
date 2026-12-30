@@ -26,6 +26,8 @@ import TakeoffDialog from "@/components/estimates/v2/TakeoffDialog";
 import ProfitCard from "@/components/estimates/v2/ProfitCard";
 import TotalsCard from "@/components/estimates/v2/TotalsCard";
 import EstimateExtras from "@/components/estimates/v2/EstimateExtras";
+import ScopeEditor from "@/components/estimates/ScopeEditor";
+import { deriveScopeInclusions } from "@/lib/estimateScope";
 import { unitLabel, money } from "@/lib/costGroups";
 import { nextEstimateNumber } from "@/lib/estimateNumber";
 import { calcFuel, fuelLine, hasMargin, lineKind, num, priceLine, r2 } from "@/lib/estimateCalc";
@@ -96,6 +98,8 @@ export default function EstimatePage() {
   const [signature, setSignature] = useState("");
   const [approvedDate, setApprovedDate] = useState("");
   const [viewMode, setViewMode] = useState("summary");
+  // null = the "Included" list follows the line items; an array is a saved custom list.
+  const [scopeInclusions, setScopeInclusions] = useState(null);
   const [estimateDate, setEstimateDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const [expirationDate, setExpirationDate] = useState("");
   const [estimateNumber, setEstimateNumber] = useState("");
@@ -154,6 +158,7 @@ export default function EstimatePage() {
       setInternalNotes(e.internal_notes || "");
       setSignature(e.customer_signature || "");
       setViewMode(e.view_mode || "summary");
+      setScopeInclusions(Array.isArray(e.scope_inclusions) ? e.scope_inclusions : null);
       setEstimateNumber(e.estimate_number || "");
       if (e.estimate_date) setEstimateDate(e.estimate_date);
       if (e.expiration_date) setExpirationDate(e.expiration_date);
@@ -195,6 +200,10 @@ export default function EstimatePage() {
   const fuel = calcFuel({ lines: priced, miles, extra, fuelMarginPct: fuelEffMargin, price: fuelPrice, mpg, hoursPerDay: settings?.install_hours_per_day || 8 });
   const fLine = fuelLine(fuel, miles, extra);
 
+  // "Included" list: a saved custom list wins; otherwise it follows the line items live.
+  const autoScope = useMemo(() => deriveScopeInclusions(priced, { fuelPrice: fuel.price, fuelSeparate }), [priced, fuel.price, fuelSeparate]);
+  const resolvedScope = Array.isArray(scopeInclusions) ? scopeInclusions : autoScope;
+
   const subtotal = priced.reduce((s, l) => s + (l.total || 0), 0) + fuel.price;
   const discountAmt = subtotal * (discount / 100);
   const afterDiscount = subtotal - discountAmt;
@@ -233,6 +242,7 @@ export default function EstimatePage() {
         fuel_price_per_gal_snapshot: fuelPrice, truck_mpg_snapshot: mpg, fuel_cost: fuel.cost, fuel_price: fuel.price, total_hard_cost: r2(hardTotal),
         ...(existingEstimate?.share_token || mintedShareToken.current ? {} : { share_token: crypto.randomUUID().replace(/-/g, "") }),
         notes, internal_notes: internalNotes, customer_signature: signature, view_mode: viewMode,
+        scope_inclusions: Array.isArray(scopeInclusions) ? scopeInclusions.map((s) => (s || "").trim()).filter(Boolean) : null,
         ...(finalStatus === "Approved" ? { approved_date: approvedDate || new Date().toISOString().split("T")[0] } : {}),
       };
       return isNew ? base44.entities.Estimate.create(payload) : base44.entities.Estimate.update(estimateId, payload);
@@ -323,6 +333,7 @@ export default function EstimatePage() {
     fuel_show_as_separate_line: !!fuelSeparate,
     discount_percent: discount, markup_percent: markup, overhead_percent: overhead, tax_percent: tax, subtotal, total,
     notes, view_mode: viewMode, estimate_number: estimateNumber, estimate_date: estimateDate, expiration_date: expirationDate, customer_signature: signature,
+    scope_inclusions: resolvedScope,
   };
   const customerDoc = buildCustomerDoc({
     estimate: estimateForView, settings, customer, businessInfo,
@@ -399,6 +410,7 @@ export default function EstimatePage() {
                   placeholder={fuelEffMargin} separate={fuelSeparate} setSeparate={setFuelSeparate}
                   price={fuelPrice} mpg={mpg} targetMargin={estMargin} frozen={frozen} />
             </div>
+            <ScopeEditor value={scopeInclusions} resolved={resolvedScope} onChange={setScopeInclusions} onReset={() => setScopeInclusions(null)} />
             <div className="grid md:grid-cols-2 gap-4">
               <ProfitCard hard={hardTotal} price={calcPrice} />
               <TotalsCard subtotal={subtotal} adjustments={adjustments} total={total} depositPct={settings?.deposit_pct ?? 50} terms={terms} jobMin={settings?.job_minimum || 0} />

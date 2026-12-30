@@ -398,6 +398,13 @@
     "internal_notes": {
       "type": "string"
     },
+    "scope_inclusions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Customer-facing 'Included' list shown under the line items. Null = derive automatically from the line items; an array is a saved custom list."
+    },
     "view_mode": {
       "type": "string",
       "enum": [

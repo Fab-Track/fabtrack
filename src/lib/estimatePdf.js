@@ -66,6 +66,21 @@ export function generateEstimatePDF(d) {
     y += 6;
   });
 
+  const inclusions = (d.inclusions || []).filter((s) => (s || "").trim());
+  if (inclusions.length) {
+    brk(20);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(100);
+    txt("INCLUDED", M);
+    doc.setTextColor(0); y += 6;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+    inclusions.forEach((s) => {
+      brk(6);
+      txt(`•  ${s}`, M + 2);
+      y += 4.5;
+    });
+    y += 2;
+  }
+
   const row = (label, val, bold, size = 10) => {
     doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize(size);
     txt(label, 120); txt(val, colX.amt, { align: "right" }); y += size > 10 ? 8 : 6;
