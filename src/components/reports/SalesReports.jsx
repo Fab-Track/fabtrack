@@ -6,7 +6,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import ReportDateFilter from "./ReportDateFilter";
 import ReportExportButtons from "./ReportExportButtons";
 
-const SERVICE_CATEGORIES = ["Railing","Staircase","Structural","Gate","Planter Box","Wall Wrap","Awning","Other / Custom"];
+import { SERVICE_CATEGORIES, normalizeServiceCategory } from "@/lib/serviceCategories";
 
 export default function SalesReports() {
   const [range, setRange] = useState(null);
@@ -20,7 +20,7 @@ export default function SalesReports() {
 
   // ── Report 2: Close Rate by Service Category ─────────────────────
   const closeRateData = SERVICE_CATEGORIES.map(cat => {
-    const catEstimates = estimates.filter(e => e.service_category === cat);
+    const catEstimates = estimates.filter(e => normalizeServiceCategory(e.service_category) === cat);
     const sent = catEstimates.filter(e => ["Sent","Approved","Rejected"].includes(e.status)).length;
     const approved = catEstimates.filter(e => e.status === "Approved").length;
     const rate = sent > 0 ? parseFloat(((approved / sent) * 100).toFixed(1)) : 0;
@@ -52,7 +52,7 @@ export default function SalesReports() {
   // ── Report 5: Sales Velocity ──────────────────────────────────────
   const velocityData = SERVICE_CATEGORIES.map(cat => {
     const catJobs = jobs.filter(j => {
-      const est = estimates.find(e => e.job_id === j.id && e.service_category === cat);
+      const est = estimates.find(e => e.job_id === j.id && normalizeServiceCategory(e.service_category) === cat);
       return !!est && j.stage_history && j.stage_history.length > 0;
     });
     const days = catJobs.map(j => {

@@ -18,6 +18,7 @@ import SendEstimatePanel from "@/components/estimates/SendEstimatePanel";
 import { generateEstimatePDF } from "@/lib/estimatePdf";
 import useCostGroupData from "@/components/catalog/costgroups/useCostGroupData";
 import CatalogPicker from "@/components/estimates/v2/CatalogPicker";
+import PrimaryCategorySelect from "@/components/estimates/v2/PrimaryCategorySelect";
 import LineRow from "@/components/estimates/v2/LineRow";
 import LineBlock from "@/components/estimates/v2/LineBlock";
 import { COMPONENT_COLS, COMPONENT_HEADERS } from "@/components/estimates/v2/ComponentRow";
@@ -30,6 +31,7 @@ import ScopeEditor from "@/components/estimates/ScopeEditor";
 import { deriveScopeInclusions } from "@/lib/estimateScope";
 import { unitLabel, money } from "@/lib/costGroups";
 import { nextEstimateNumber } from "@/lib/estimateNumber";
+import { defaultServiceCategory, normalizeServiceCategory } from "@/lib/serviceCategories";
 import { calcFuel, fuelLine, hasMargin, lineKind, num, priceLine, r2 } from "@/lib/estimateCalc";
 
 // The one grid every line block shares: cost, then margin, then price.
@@ -83,6 +85,8 @@ export default function EstimatePage() {
   const [takeoffLine, setTakeoffLine] = useState(null);
 
   const [status, setStatus] = useState("Draft");
+  // Feeds the category reports; defaults to the estimate's dominant line when unset.
+  const [serviceCategory, setServiceCategory] = useState("");
   const [lines, setLines] = useState([]);
   const [targetMargin, setTargetMargin] = useState(null);
   const [miles, setMiles] = useState("");
@@ -144,6 +148,7 @@ export default function EstimatePage() {
       populatedFor.current = estimateId;
       const e = existingEstimate;
       setStatus(e.status || "Draft");
+      setServiceCategory(normalizeServiceCategory(e.service_category));
       setLines((e.line_items || []).filter((l) => !l._is_fuel).map((l) => ({ ...l, _id: newId() })));
       setTargetMargin(e.target_margin_pct ?? null);
       setMiles(e.miles_one_way ?? "");
@@ -194,6 +199,12 @@ export default function EstimatePage() {
     () => lines.map((l) => priceLine(l, { items: cat.items, categories: cat.categories, materials: cat.materials, settings }, estMargin, frozen)),
     [lines, cat.items, cat.categories, cat.materials, settings, estMargin, frozen]
   );
+  // A saved pick wins; otherwise the estimate follows its highest-value catalog line.
+  const derivedCategory = useMemo(
+    () => defaultServiceCategory(priced, cat.items, cat.categories),
+    [priced, cat.items, cat.categories]
+  );
+  const serviceCategoryValue = normalizeServiceCategory(serviceCategory) || derivedCategory;
   const fabRate = settings?.labor_fab_rate || 0;
   const installRate = settings?.labor_install_rate || 0;
   const ctx = useMemo(() => ({ items: cat.items, categories: cat.categories, materials: cat.materials, settings }), [cat.items, cat.categories, cat.materials, settings]);
@@ -231,10 +242,13 @@ export default function EstimatePage() {
   const save = useMutation({
     mutationFn: async (nextStatus) => {
       const finalStatus = nextStatus || status;
+      // Mirror the modal: an estimate cannot be marked Sent without its reporting category.
+      if (finalStatus === "Sent" && !serviceCategoryValue) throw new Error("service_category required");
       const orgId = writeOrgId || user?.organization_id;
       const number = isNew && !estimateNumber ? await nextEstimateNumber(orgId) : estimateNumber;
       const payload = {
         organization_id: writeOrgId, job_id: jobId, job_number: job?.job_number, status: finalStatus,
+        service_category: serviceCategoryValue || null,
         estimate_number: number, estimate_date: estimateDate, expiration_date: expirationDate || estimateDate,
         line_items: outLines(priced), subtotal, discount_percent: discount, markup_percent: markup, overhead_percent: overhead, tax_percent: tax, total,
         target_margin_pct: estMargin, miles_one_way: num(miles), extra_trips: num(extra),
@@ -268,6 +282,11 @@ export default function EstimatePage() {
       qc.invalidateQueries(["job", jobId]);
       if (isNew && saved?.id) navigate(`/jobs/${jobId}/estimates/${saved.id}`, { replace: true });
       else toast.success("Estimate saved");
+    },
+    onError: (err) => {
+      if (String(err?.message || "").includes("service_category")) {
+        toast.error("Pick a Primary Service Category before marking this estimate Sent.");
+      }
     },
   });
 
@@ -312,6 +331,7 @@ export default function EstimatePage() {
 
   function startSend() {
     const real = priced;
+    if (!serviceCategoryValue) return toast.error("Pick a Primary Service Category before sending this estimate.");
     if (real.length === 0) return toast.error("Add at least one line item before sending.");
     for (let i = 0; i < real.length; i++) {
       const l = real[i];
@@ -378,11 +398,14 @@ export default function EstimatePage() {
             <button type="button" className={seg(view === "internal")} onClick={() => setView("internal")}>Internal view</button>
             <button type="button" className={seg(view === "customer")} onClick={() => setView("customer")}>Customer view</button>
           </div>
-          {view === "customer" ? <span className="text-xs text-blue-900">This is exactly what the customer receives — no costs, no margin.</span> : <div className="flex items-center gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Target margin</span>
-            <Input type="number" step="any" disabled={frozen} className="w-24 h-11 text-lg text-right font-mono border-2 border-primary" value={estMargin} onChange={(e) => setTargetMargin(e.target.value === "" ? 0 : parseFloat(e.target.value))} />
-            <span className="font-bold">%</span>
-            <span className="text-xs text-muted-foreground">default from Settings</span>
+          {view === "customer" ? <span className="text-xs text-blue-900">This is exactly what the customer receives — no costs, no margin.</span> : <div className="flex items-center gap-4 flex-wrap">
+            <PrimaryCategorySelect value={serviceCategory} derived={derivedCategory} onChange={setServiceCategory} />
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Target margin</span>
+              <Input type="number" step="any" disabled={frozen} className="w-24 h-11 text-lg text-right font-mono border-2 border-primary" value={estMargin} onChange={(e) => setTargetMargin(e.target.value === "" ? 0 : parseFloat(e.target.value))} />
+              <span className="font-bold">%</span>
+              <span className="text-xs text-muted-foreground">default from Settings</span>
+            </div>
           </div>}
         </div>
 

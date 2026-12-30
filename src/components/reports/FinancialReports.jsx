@@ -8,7 +8,8 @@ import ReportExportButtons from "./ReportExportButtons";
 
 const SERVICE_COLORS = {
   "Railing": "#3b82f6", "Staircase": "#8b5cf6", "Structural": "#f97316",
-  "Gate": "#10b981", "Planter Box": "#f59e0b", "Wall Wrap": "#ec4899",
+  "Gate": "#10b981", "Gates": "#10b981", "Grab Rails": "#14b8a6",
+  "Chimney Caps": "#a855f7", "Planter Box": "#f59e0b", "Wall Wrap": "#ec4899",
   "Awning": "#06b6d4", "Other / Custom": "#6b7280",
 };
 
