@@ -27,10 +27,23 @@ export default function EstimateExtras({ s }) {
       {(s.status === "Sent" || s.status === "Approved") && (
         <div className="space-y-3">
           <h3 className="font-semibold">Customer Approval</h3>
+          {s.status === "Approved" && (
+            <div className="max-w-xs space-y-1.5">
+              <Label className="text-xs">How was this approved?</Label>
+              <Select value={s.approvalMethod || undefined} onValueChange={s.setApprovalMethod}>
+                <SelectTrigger className="h-9"><SelectValue placeholder="Select approval method…" /></SelectTrigger>
+                <SelectContent>
+                  {["Customer Signed", "Verbal Approval", "Email Approval"].map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           {s.status === "Approved" && s.signature ? (
             <div className="flex items-center gap-2 text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-3">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span className="text-sm font-medium">Approved by {s.signature}{s.approvedDate ? ` on ${format(parseISO(s.approvedDate), "MMM d, yyyy")}` : ""}</span>
+              <span className="text-sm font-medium">
+                Approved by {s.signature}{s.approvalMethod ? ` (${s.approvalMethod})` : ""}{s.approvedDate ? ` on ${format(parseISO(s.approvedDate), "MMM d, yyyy")}` : ""}
+              </span>
             </div>
           ) : (
             <div className="grid md:grid-cols-2 gap-4 max-w-lg">
@@ -38,6 +51,11 @@ export default function EstimateExtras({ s }) {
                 <Input placeholder="Customer name or initials" value={s.signature} onChange={(e) => { s.setSignature(e.target.value); if (e.target.value) s.setStatus("Approved"); }} /></div>
               <div className="space-y-1.5"><Label className="text-xs">Accepted Date</Label><Input type="date" value={s.approvedDate} onChange={(e) => s.setApprovedDate(e.target.value)} /></div>
             </div>
+          )}
+          {s.status === "Approved" && s.approvalStamp?.at && (
+            <p className="text-xs text-muted-foreground">
+              Stamp: {s.approvalStamp.by_name ? `${s.approvalStamp.by_name} · ` : ""}{format(new Date(s.approvalStamp.at), "MMM d, yyyy h:mm a")}
+            </p>
           )}
         </div>
       )}

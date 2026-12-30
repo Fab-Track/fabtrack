@@ -5,7 +5,7 @@ import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Download, Plus, Send, Save, CheckCircle2 } from "lucide-react";
+import { Download, Plus, Send, Save, CheckCircle2, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { format, addDays, parseISO } from "date-fns";
 import { useBackwardMoveGuard } from "@/lib/useBackwardMoveGuard.jsx";
@@ -102,6 +102,9 @@ export default function EstimatePage() {
   const [internalNotes, setInternalNotes] = useState("");
   const [signature, setSignature] = useState("");
   const [approvedDate, setApprovedDate] = useState("");
+  // How the customer approved (Customer Signed / Verbal / Email), plus the saved audit stamp.
+  const [approvalMethod, setApprovalMethod] = useState("");
+  const [approvalStamp, setApprovalStamp] = useState(null);
   const [viewMode, setViewMode] = useState("summary");
   // null = the "Included" list follows the line items; an array is a saved custom list.
   const [scopeInclusions, setScopeInclusions] = useState(null);
@@ -167,6 +170,8 @@ export default function EstimatePage() {
       setNotes(e.notes || "");
       setInternalNotes(e.internal_notes || "");
       setSignature(e.customer_signature || "");
+      setApprovalMethod(e.approval_method || "");
+      setApprovalStamp(e.approved_at ? { method: e.approval_method || null, at: e.approved_at, by_name: e.approved_by_name || "" } : null);
       setViewMode(e.view_mode || "summary");
       setScopeInclusions(Array.isArray(e.scope_inclusions) ? e.scope_inclusions : null);
       setEstimateNumber(e.estimate_number || "");
@@ -292,6 +297,8 @@ export default function EstimatePage() {
   const calcPrice = costLines.reduce((s, l) => s + (l.total || 0), 0) + fuel.price;
 
   const actorName = user?.full_name || user?.email || "Team Member";
+  // The stamp written by the save in flight, so the audit display updates without a refetch.
+  const savedStamp = useRef(null);
   const backwardGuard = useBackwardMoveGuard(actorName);
   const outLines = (list) => [...list.map(cleanLine), ...(fLine ? [fLine] : [])];
 
@@ -302,6 +309,14 @@ export default function EstimatePage() {
       if (finalStatus === "Sent" && !serviceCategoryValue) throw new Error("service_category required");
       const orgId = writeOrgId || user?.organization_id;
       const number = isNew && !estimateNumber ? await nextEstimateNumber(orgId) : estimateNumber;
+      // The approval audit stamp: an existing stamp is preserved, otherwise this approval sets it.
+      const stamp = finalStatus === "Approved" ? {
+        method: approvalMethod || existingEstimate?.approval_method || null,
+        at: existingEstimate?.approved_at || new Date().toISOString(),
+        by_name: existingEstimate?.approved_by_name || actorName,
+        by_id: existingEstimate?.approved_by_id || user?.id,
+      } : null;
+      savedStamp.current = stamp;
       const payload = {
         organization_id: writeOrgId, job_id: jobId, job_number: job?.job_number, status: finalStatus,
         service_category: serviceCategoryValue || null,
@@ -316,13 +331,20 @@ export default function EstimatePage() {
         ...(stylePhotoUrl ? { style_photo_url: stylePhotoUrl } : {}),
         ...(railingStyle ? { railing_style: railingStyle } : {}),
         ...(railingLnft !== "" && railingLnft != null ? { railing_lnft: num(railingLnft) } : {}),
-        ...(finalStatus === "Approved" ? { approved_date: approvedDate || new Date().toISOString().split("T")[0] } : {}),
+        ...(stamp ? {
+          approved_date: approvedDate || new Date().toISOString().split("T")[0],
+          approved_at: stamp.at,
+          approved_by_name: stamp.by_name,
+          approved_by_id: stamp.by_id,
+          ...(stamp.method ? { approval_method: stamp.method } : {}),
+        } : {}),
       };
       return isNew ? base44.entities.Estimate.create(payload) : base44.entities.Estimate.update(estimateId, payload);
     },
     onSuccess: async (saved) => {
       const prevStatus = existingEstimate?.status || "Draft";
       const finalStatus = saved?.status || status;
+      if (savedStamp.current) setApprovalStamp(savedStamp.current);
       if (isNew) await backwardGuard.requestMove(job, "Estimate In Progress", "Estimate created");
       if (finalStatus === "Sent" && prevStatus !== "Sent") {
         const res = await backwardGuard.requestMove(job, "Estimate Sent", "Estimate marked Sent");
@@ -457,6 +479,11 @@ export default function EstimatePage() {
           <div className="flex items-center gap-2">
             <Badge className={status === "Approved" ? "bg-emerald-100 text-emerald-800" : status === "Sent" ? "bg-blue-100 text-blue-800" : "bg-muted text-muted-foreground"}>{status}</Badge>
             <Button variant="outline" onClick={() => save.mutate()} disabled={save.isPending || cat.loading}><Save className="w-4 h-4 mr-1.5" />{save.isPending ? "Saving…" : "Save"}</Button>
+            {status === "Approved" && !isNew && (
+              <Button variant="outline" onClick={() => navigate(`/jobs/${jobId}?tab=documents&newInvoice=1`)}>
+                <FileText className="w-4 h-4 mr-1.5" />Create deposit invoice
+              </Button>
+            )}
             <Button onClick={startSend}><Send className="w-4 h-4 mr-1.5" />Send for signature</Button>
           </div>
         </div>
@@ -512,7 +539,7 @@ export default function EstimatePage() {
               <ProfitCard hard={hardTotal} price={calcPrice} />
               <TotalsCard subtotal={subtotal} adjustments={adjustments} total={total} depositPct={settings?.deposit_pct ?? 50} terms={terms} jobMin={settings?.job_minimum || 0} />
             </div>
-            <EstimateExtras s={{ estimateDate, setEstimateDate, expirationDate, setExpirationDate: (v) => { expiryTouched.current = true; setExpirationDate(v); }, status, setStatus, notes, setNotes, internalNotes, setInternalNotes, signature, setSignature, approvedDate, setApprovedDate }} />
+            <EstimateExtras s={{ estimateDate, setEstimateDate, expirationDate, setExpirationDate: (v) => { expiryTouched.current = true; setExpirationDate(v); }, status, setStatus, notes, setNotes, internalNotes, setInternalNotes, signature, setSignature, approvedDate, setApprovedDate, approvalMethod, setApprovalMethod, approvalStamp }} />
           </>
         ) : (
           <div className="max-w-4xl mx-auto w-full">

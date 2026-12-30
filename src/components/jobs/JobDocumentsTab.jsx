@@ -179,6 +179,15 @@ export default function JobDocumentsTab({ job }) {
     }
   }, [deepLinkInvoiceId, deepLinkCoId, invoices, changeOrders]);
 
+  // Handoff from the rich estimate's "Create deposit invoice": open the flow once, then clean the URL.
+  useEffect(() => {
+    if (searchParams.get("newInvoice") !== "1") return;
+    setNewInvoiceFlowOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete("newInvoice");
+    setSearchParams(next, { replace: true });
+  }, [searchParams]);
+
   const approvedEstimate = estimates.find(e => e.status === "Approved");
   const approvedEstimateTotal = approvedEstimate?.total || job.estimate_total || 0;
   const approvedCOs = changeOrders.filter(co => co.status === "Approved");
