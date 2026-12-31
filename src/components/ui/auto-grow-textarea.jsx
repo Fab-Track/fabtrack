@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 /**
  * A thin wrapper over the shared Textarea that auto-grows to fit its content.
  * All resize logic lives in the base Textarea — this wrapper only enforces
- * the tighter single-line look used by EstimateEditor/InvoiceEditor/ChangeOrderEditor.
+ * the tighter single-line look used by the estimate, invoice and change-order editors.
  */
 export default function AutoGrowTextarea({
   value,

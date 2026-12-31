@@ -248,7 +248,7 @@ export default function JobDocumentsTab({ job }) {
 
   function openCo(co = null) { setSelectedCo(co); setCoOpen(true); }
 
-  // Called from EstimateEditor "Create Deposit Invoice" button
+  // Deposit-invoice prefill handler kept for the estimate page handoff
   function handleCreateDepositInvoice({ lines, total, tax, discount_percent }) {
     const prefill = {
       invoice_type: "Deposit",
